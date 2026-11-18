@@ -17,6 +17,11 @@ public final class ApiClient {
     public record Activity(String activityId,String code,String name,boolean required,boolean completed) {}
     public record Detail(Subject summary,List<Activity> activities) {}
     public record Community(String id,String slug,String name,String description,String rules,String role) {}
+    public record Tag(String id,String name,boolean active) { @Override public String toString(){return name;} }
+    public record Member(String accountId,String alias,String role,String state) {}
+    public record Settings(String id,String name,String description,String rules,long version) {}
+    public record Administration(Settings community,List<Member> members,List<Tag> tags,String offeringId) {}
+    public record AcademicContext(String subjectId,String subjectName,String offeringId,String termCode,String sectionCode) {}
     public record Post(String id,String communityId,String authorAccountId,String authorAlias,
                        String title,String body,String createdAt,String status,long commentCount) {}
     public record PostPage(List<Post> posts,String nextBeforeTime,String nextBeforeId) {}
@@ -25,8 +30,11 @@ public final class ApiClient {
     private record Csrf(String headerName,String token) {}
     public static final class Failure extends RuntimeException {
         private final int status;
-        public Failure(int status) { super("HTTP request failed"); this.status=status; }
+        private final String code;
+        public Failure(int status) { this(status,null); }
+        public Failure(int status,String code) { super("HTTP request failed"); this.status=status;this.code=code; }
         public int status() { return status; }
+        public String code(){return code;}
     }
     private final URI base;
     private final CookieManager cookies=new CookieManager(null,CookiePolicy.ACCEPT_ORIGINAL_SERVER);
@@ -60,7 +68,11 @@ public final class ApiClient {
             builder.method(method, body==null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
         }
         var response=http.send(builder.build(),HttpResponse.BodyHandlers.ofString());
-        if(response.statusCode()<200 || response.statusCode()>=300) throw new Failure(response.statusCode());
+        if(response.statusCode()<200 || response.statusCode()>=300) {
+            String code=null;
+            try {var error=json.fromJson(response.body(),com.google.gson.JsonObject.class);if(error.has("error"))code=error.get("error").getAsString();}catch(RuntimeException ignored){}
+            throw new Failure(response.statusCode(),code);
+        }
         return response.body();
     }
     public Identity login(String login,String password) throws Exception {
@@ -83,17 +95,46 @@ public final class ApiClient {
     }
     public Profile profile() throws Exception { return json.fromJson(request("/api/account",null),Profile.class); }
     public PostPage posts(String communityId,String beforeTime,String beforeId) throws Exception {
+        return posts(communityId,beforeTime,beforeId,null);
+    }
+    public PostPage posts(String communityId,String beforeTime,String beforeId,String tagId) throws Exception {
         String path="/api/communities/"+UUID.fromString(communityId)+"/posts?limit=10";
+        if(tagId!=null)path+="&tagId="+UUID.fromString(tagId);
         if(beforeTime!=null && beforeId!=null) {
             path+="&beforeTime="+encode(beforeTime)+"&beforeId="+UUID.fromString(beforeId);
         }
         return json.fromJson(request(path,null),PostPage.class);
     }
     public Post createPost(String communityId,UUID requestKey,String title,String body) throws Exception {
+        return createPost(communityId,requestKey,title,body,null);
+    }
+    public Post createPost(String communityId,UUID requestKey,String title,String body,String tagId) throws Exception {
         var data=new LinkedHashMap<String,String>();
         data.put("requestKey",requestKey.toString());data.put("title",title);data.put("body",body);
+        var payload=new LinkedHashMap<String,Object>(data);
+        if(tagId!=null)payload.put("tagIds",List.of(UUID.fromString(tagId)));
         return json.fromJson(request("/api/communities/"+UUID.fromString(communityId)+"/posts",
-                json.toJson(data),"application/json"),Post.class);
+                json.toJson(payload),"application/json"),Post.class);
+    }
+    public List<Tag> tags(String id) throws Exception { return List.of(json.fromJson(request("/api/communities/"+UUID.fromString(id)+"/tags",null),Tag[].class)); }
+    public AcademicContext context(String id) throws Exception {return json.fromJson(request("/api/communities/"+UUID.fromString(id)+"/context",null),AcademicContext.class);}
+    public Administration administration(String id) throws Exception {return json.fromJson(request("/api/communities/"+UUID.fromString(id)+"/administration",null),Administration.class);}
+    public void settings(String id,String name,String description,String rules,long version,String offeringId) throws Exception {
+        var data=new LinkedHashMap<String,Object>();data.put("name",name);data.put("description",description);data.put("rules",rules);data.put("version",version);
+        data.put("offeringId",offeringId==null||offeringId.isBlank()?null:UUID.fromString(offeringId));
+        request("/api/communities/"+UUID.fromString(id),json.toJson(data),"application/json","PUT");
+    }
+    public void member(String id,String accountId,String login,String role,String state) throws Exception {
+        var data=new LinkedHashMap<String,Object>();data.put("accountId",accountId);data.put("login",login);data.put("role",role);data.put("state",state);
+        request("/api/communities/"+UUID.fromString(id)+"/members",json.toJson(data),"application/json","PUT");
+    }
+    public void tag(String id,String tagId,String name,boolean active) throws Exception {
+        var data=new LinkedHashMap<String,Object>();data.put("id",tagId);data.put("name",name);data.put("active",active);
+        request("/api/communities/"+UUID.fromString(id)+"/tags",json.toJson(data),"application/json","PUT");
+    }
+    public void assignTag(String id,String postId,String tagId) throws Exception {
+        request("/api/communities/"+UUID.fromString(id)+"/posts/"+UUID.fromString(postId)+"/tags",
+                json.toJson(Map.of("tagIds",tagId==null?List.of():List.of(UUID.fromString(tagId)))),"application/json","PUT");
     }
     public List<Comment> comments(String communityId,String postId) throws Exception {
         return List.of(json.fromJson(request("/api/communities/"+UUID.fromString(communityId)+"/posts/"+UUID.fromString(postId)+"/comments",null),Comment[].class));

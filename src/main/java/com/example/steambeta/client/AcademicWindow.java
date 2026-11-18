@@ -312,13 +312,16 @@ public final class AcademicWindow {
     }
 
     private void openCommunity(ApiClient.Community community, String notification) {
+        openCommunity(community,notification,null);
+    }
+    private void openCommunity(ApiClient.Community community, String notification,String tagId) {
         long epoch = scope.reset();
         var current = api;
         accountHeader();
         var back = button("Mis comunidades", "secondary");
         back.setOnAction(event -> home());
         var refreshPosts = button("Ver más recientes", "secondary");
-        refreshPosts.setOnAction(event -> openCommunity(community, ""));
+        refreshPosts.setOnAction(event -> openCommunity(community, "",tagId));
         var feed = new VBox(14);
         feed.setId("postList");
         var status = label(notification.isEmpty() ? "Cargando publicaciones…" : notification, "muted");
@@ -326,6 +329,20 @@ public final class AcademicWindow {
         var more = button("Más antiguas", "secondary");
         more.setId("olderPosts");
         var heading = new HBox(12, back, refreshPosts);
+        if("ADMIN".equals(community.role())) {
+            var admin=button("Administrar comunidad","secondary");
+            admin.setOnAction(e->openAdministration(community));heading.getChildren().add(admin);
+        }
+        var tagFilter=new ComboBox<ApiClient.Tag>();
+        tagFilter.setPromptText("Todas las etiquetas");
+        var allTags=new ApiClient.Tag(null,"Todas las etiquetas",true);
+        tagFilter.getItems().add(allTags);
+        work(()->current.tags(community.id()),tags->{
+            tagFilter.getItems().addAll(tags);
+            tagFilter.setValue(tags.stream().filter(t->t.id().equals(tagId)).findFirst().orElse(allTags));
+            tagFilter.setOnAction(e->openCommunity(community,"",tagFilter.getValue().id()));
+        },error->{if(!expired(error))status.setText(message(error));});
+        heading.getChildren().add(tagFilter);
         if ("MODERATOR".equals(community.role()) || "ADMIN".equals(community.role())) {
             var moderation = button("Reportes y moderación", "secondary");
             moderation.setId("moderationButton");
@@ -334,6 +351,9 @@ public final class AcademicWindow {
         }
         var content = stack(heading, label(community.name(), "title"),
                 label(community.rules(), "muted"), status, feed, more);
+        var academicContext=label("","muted");academicContext.setManaged(false);
+        content.getChildren().add(2,academicContext);
+        work(()->current.context(community.id()),context->{if(context!=null){academicContext.setText(context.subjectName()+" · "+context.termCode()+" · "+context.sectionCode());academicContext.setManaged(true);}},error->{if(!expired(error))status.setText(message(error));});
         var scroll = new ScrollPane(content);
         scroll.setFitToWidth(true);
         root.setCenter(scroll);
@@ -371,8 +391,8 @@ public final class AcademicWindow {
             body.setDisable(true);
             publish.setDisable(true);
             publishStatus.setText("Publicando…");
-            work(() -> current.createPost(community.id(), requestKey, requestedTitle, requestedBody), created -> {
-                if (scope.current(epoch)) openCommunity(community, "Publicación guardada.");
+            work(() -> current.createPost(community.id(), requestKey, requestedTitle, requestedBody,tagId), created -> {
+                if (scope.current(epoch)) openCommunity(community, "Publicación guardada.",tagId);
             }, error -> {
                 if (!scope.current(epoch) || expired(error)) return;
                 title.setDisable(false);
@@ -381,14 +401,15 @@ public final class AcademicWindow {
                 publishStatus.setText(message(error) + " Puedes reintentar sin cambiar el texto.");
             });
         });
-        loadPosts(community, feed, more, status, null, null, epoch);
+        if(tagId!=null)publishStatus.setText("La publicación llevará la etiqueta seleccionada.");
+        loadPosts(community, feed, more, status, null, null, epoch,tagId);
     }
 
     private void loadPosts(ApiClient.Community community, VBox feed, Button more, Label status,
-                           String beforeTime, String beforeId, long epoch) {
+                           String beforeTime, String beforeId, long epoch,String tagId) {
         var current = api;
         more.setDisable(true);
-        work(() -> current.posts(community.id(), beforeTime, beforeId), page -> {
+        work(() -> current.posts(community.id(), beforeTime, beforeId,tagId), page -> {
             if (!scope.current(epoch)) return;
             if (beforeTime == null) feed.getChildren().clear();
             if (page.posts().isEmpty() && beforeTime == null) {
@@ -403,7 +424,7 @@ public final class AcademicWindow {
             more.setManaged(more.isVisible());
             more.setText("Más antiguas");
             more.setOnAction(event -> loadPosts(community, feed, more, status,
-                    page.nextBeforeTime(), page.nextBeforeId(), epoch));
+                    page.nextBeforeTime(), page.nextBeforeId(), epoch,tagId));
         }, error -> {
             if (!scope.current(epoch) || expired(error)) return;
             status.setText(message(error));
@@ -411,7 +432,7 @@ public final class AcademicWindow {
             more.setDisable(false);
             more.setVisible(true);
             more.setManaged(true);
-            more.setOnAction(event -> loadPosts(community, feed, more, status, beforeTime, beforeId, epoch));
+            more.setOnAction(event -> loadPosts(community, feed, more, status, beforeTime, beforeId, epoch,tagId));
         });
     }
 
@@ -426,6 +447,12 @@ public final class AcademicWindow {
 
         var actions = new HBox(8);
         if (post.authorAccountId().equals(sessionApi.accountId()) && "ACTIVE".equals(post.status())) {
+            var tag=button("Etiquetar","secondary");
+            tag.setOnAction(e->work(()->sessionApi.tags(community.id()),tags->{
+                var choices=new java.util.ArrayList<ApiClient.Tag>();choices.add(new ApiClient.Tag(null,"Sin etiquetas",true));choices.addAll(tags);
+                var dialog=new ChoiceDialog<>(choices.getFirst(),choices);dialog.setTitle("Etiqueta de publicación");dialog.setHeaderText("Reemplazar etiquetas por la selección");
+                dialog.showAndWait().ifPresent(selected->work(()->{sessionApi.assignTag(community.id(),post.id(),selected.id());return true;},ok->reloadCommunity(community,epoch),error->{if(!expired(error))messageDialog(message(error));}));
+            },error->{if(!expired(error))messageDialog(message(error));}));actions.getChildren().add(tag);
             var edit = button("Editar", "secondary"); edit.setOnAction(e -> editPost(community, post, epoch)); actions.getChildren().add(edit);
             var delete = button("Eliminar", "secondary"); delete.setOnAction(e -> deletePost(community, post, epoch)); actions.getChildren().add(delete);
         } else if ("ACTIVE".equals(post.status())) {
@@ -511,6 +538,49 @@ public final class AcademicWindow {
         dialog.showAndWait().ifPresent(reason -> work(() -> { sessionApi.report(community.id(), type, id, reason); return true; }, ok -> messageDialog("Reporte enviado al equipo moderador."), err -> { if (!expired(err)) messageDialog(message(err)); }));
     }
 
+    private void openAdministration(ApiClient.Community community) {
+        scope.reset();var current=api;accountHeader();
+        var back=button("Mis comunidades","secondary");back.setOnAction(e->home());
+        var status=label("Cargando administración…","muted");
+        var content=stack(back,label("Administrar comunidad","title"),status);
+        var scroll=new ScrollPane(content);scroll.setFitToWidth(true);root.setCenter(scroll);
+        work(()->current.administration(community.id()),data->{
+            status.setText("Los cambios se comprueban en el servidor. Conserva al menos un administrador.");
+            var name=new TextField(data.community().name());var description=new TextArea(data.community().description());description.setPrefRowCount(2);
+            var rules=new TextArea(data.community().rules());rules.setWrapText(true);rules.setPrefRowCount(3);
+            var offering=new TextField(data.offeringId());offering.setPromptText("ID de edición académica local (opcional)");
+            var save=button("Guardar datos y reglas","primary");
+            save.setOnAction(e->{save.setDisable(true);work(()->{current.settings(community.id(),name.getText(),description.getText(),rules.getText(),data.community().version(),offering.getText());return true;},ok->home(),error->{save.setDisable(false);if(!expired(error))status.setText(message(error));});});
+            content.getChildren().addAll(label("Nombre","field-label"),name,label("Descripción","field-label"),description,
+                    label("Reglas","field-label"),rules,label("Vínculo académico opcional","field-label"),offering,save);
+            var members=new ListView<ApiClient.Member>();members.setPrefHeight(220);
+            members.getItems().setAll(data.members());members.setCellFactory(list->new ListCell<>(){
+                @Override protected void updateItem(ApiClient.Member item,boolean empty){super.updateItem(item,empty);setText(empty||item==null?null:item.alias()+" · "+item.role()+" · "+item.state());setGraphic(null);}
+            });
+            var login=new TextField();login.setPromptText("Login existente para incorporar una cuenta");
+            var role=new ComboBox<String>();role.getItems().addAll("MEMBER","MODERATOR","ADMIN");role.setValue("MEMBER");
+            var state=new ComboBox<String>();state.getItems().addAll("ACTIVE","REMOVED","SUSPENDED");state.setValue("ACTIVE");
+            members.getSelectionModel().selectedItemProperty().addListener((o,old,value)->{if(value!=null){login.clear();role.setValue(value.role());state.setValue(value.state());}});
+            login.textProperty().addListener((o,old,value)->{if(!value.isBlank())members.getSelectionModel().clearSelection();});
+            var apply=button("Guardar membresía y rol","primary");
+            apply.setOnAction(e->{var selected=members.getSelectionModel().getSelectedItem();String account=selected==null?null:selected.accountId();String identifier=selected==null?login.getText().strip():null;
+                if(account==null&&identifier.isBlank()){status.setText("Selecciona un miembro o introduce su login.");return;}
+                String requestedRole=role.getValue(),requestedState=state.getValue();apply.setDisable(true);
+                work(()->{current.member(community.id(),account,identifier,requestedRole,requestedState);return true;},ok->home(),error->{apply.setDisable(false);if(!expired(error))status.setText(message(error));});
+            });
+            content.getChildren().addAll(label("Miembros y roles","section-title"),members,login,new HBox(8,role,state,apply));
+            var tags=new ComboBox<ApiClient.Tag>();tags.getItems().setAll(data.tags());tags.setPromptText("Etiqueta existente");
+            var tagName=new TextField();tagName.setPromptText("Nombre de etiqueta (1–40 caracteres)");
+            var active=new CheckBox("Disponible");active.setSelected(true);
+            tags.setOnAction(e->{var t=tags.getValue();if(t!=null){tagName.setText(t.name());active.setSelected(t.active());}});
+            var fresh=button("Nueva etiqueta","secondary");fresh.setOnAction(e->{tags.setValue(null);tagName.clear();active.setSelected(true);});
+            var saveTag=button("Guardar etiqueta","primary");saveTag.setOnAction(e->{var selected=tags.getValue();String id=selected==null?null:selected.id(),text=tagName.getText();boolean enabled=active.isSelected();saveTag.setDisable(true);
+                work(()->{current.tag(community.id(),id,text,enabled);return true;},ok->openAdministration(community),error->{saveTag.setDisable(false);if(!expired(error))status.setText(message(error));});
+            });
+            content.getChildren().addAll(label("Etiquetas","section-title"),tags,tagName,new HBox(8,active,fresh,saveTag));
+        },error->{if(!expired(error))status.setText(message(error));});
+    }
+
     private void openModeration(ApiClient.Community community) {
         long epoch = scope.reset(); var current = api; accountHeader();
         var back = button("Volver a la comunidad", "secondary"); back.setOnAction(e -> openCommunity(community, ""));
@@ -560,7 +630,13 @@ public final class AcademicWindow {
                 case 400 -> "Revisa los datos y los límites de longitud.";
                 case 403 -> "No se pudo validar la solicitud. Cierra sesión y vuelve a entrar.";
                 case 404 -> "No tienes acceso a este espacio o tu permiso ha cambiado. Vuelve a Mis comunidades.";
-                case 409 -> "La solicitud entra en conflicto con un envío anterior.";
+                case 409 -> switch(failure.code()==null?"":failure.code()) {
+                    case "last_administrator" -> "Debe quedar al menos un administrador activo. Asigna otro antes de retirar este rol.";
+                    case "stale_community" -> "Otro administrador actualizó la comunidad. Vuelve a abrirla para cargar la versión actual.";
+                    case "tag_name_conflict" -> "Ya existe una etiqueta con ese nombre, incluso si está retirada.";
+                    case "report_already_open" -> "Ya tienes un reporte pendiente para este contenido.";
+                    default -> "La solicitud entra en conflicto con un cambio o envío anterior.";
+                };
                 default -> "El servidor no pudo completar la solicitud. Intenta nuevamente.";
             };
         }
