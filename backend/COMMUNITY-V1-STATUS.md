@@ -6,15 +6,81 @@ evidencia de aceptación. El alcance futuro incluye votos autorizados en fase 3.
 
 | Fase | Estado confirmado | Criterio de cierre pendiente |
 | --- | --- | --- |
-| 1 Estabilización | Registro, sesiones, CSRF, publicaciones, comentarios, reportes y ocultación implementados; regresiones API | Aceptación visual completa de conversación, paginación, errores, cambio de cuenta y moderación |
-| 2 Organización | Community/Membership existen; roles locales y reglas persistidos | Administración API/UI, último administrador, estados de membresía, etiquetas/filtros y vínculo académico mínimo útil |
+| 1 Estabilización | Recorrido implementado; usuario confirmó comentarios y eliminación además del recorrido anterior | Conserva pendientes visuales de moderación, errores y respuestas tardías; no bloquean el avance por instrucción del usuario |
+| 2 Organización | API y JavaFX de administración, membresías, roles, etiquetas/filtros y vínculo local opcional implementados | Aceptación visual de administración; controles API comprobados en base desechable |
 | 3 Descubrimiento | Feed reciente con cursor | Votos idempotentes/concurrentes, búsqueda y orden por puntuación, UI y privacidad |
 | 4 Moderación operativa | Perfil propio mínimo; reportes y auditoría; ocultar/resolver atómico | Perfil público/edición, actividad filtrada, suspensiones, reportes paginados, versiones y conservación |
 | 5 Distribución | Maven, scripts Windows, DPAPI y propuesta remota documentados | Instalador Windows, recuperación de acceso, límites, restauración actual, HTTPS privado y prueba en otra computadora |
 
-Ninguna fase se declara cerrada. No se introduce fase 2 en este lote mientras
-se cierra la aceptación del recorrido existente. Su preparación independiente
-está descrita abajo sin nuevas tablas ni endpoints especulativos.
+El usuario autorizó continuar el desarrollo con pruebas manuales diferidas.
+No se declara aprobación visual de casos aún no observados. Este lote implementa
+fase 2; las fases 3–5 siguen pendientes y se entregarán separadamente.
+
+## Entrega de fase 2 — 2026-11-18
+
+El usuario confirmó creación y eliminación de comentarios en JavaFX y aportó
+captura de Comunidad A con comentario y marcador de eliminación. No se infiere
+de esa captura la prueba de reportes, administración ni errores de red.
+
+V7 añade estados ACTIVE/REMOVED/SUSPENDED sincronizados con active para conservar
+compatibilidad; etiquetas y asociación por claves compuestas que impiden cruzar
+comunidades; versión de reglas/datos; vínculo opcional al offering existente.
+V1–V6 permanecen intactas en esta entrega. No se crean modelos académicos paralelos
+ni conectores externos. El vínculo no modifica matrículas ni admisiones.
+
+Funciones administrativas toman bloqueo exclusivo de comunidad antes de las
+membresías. Solo ADMIN de esa comunidad puede operar. El último administrador
+habilitado no puede retirarse/demoverse/suspenderse incluso mediante peticiones
+concurrentes. Una sesión abierta pierde permisos inmediatamente al retirarse o
+suspenderse su membresía. Los administradores iniciales los designa el equipo
+mediante el script local con -AdminLogin, nunca mediante autoascenso por API.
+
+Los datos/reglas usan version: una edición basada en versión antigua devuelve
+409. Etiquetas se retiran sin borrar asociaciones históricas. Nombre único por
+comunidad sin distinguir mayúsculas; máximo cinco etiquetas por publicación.
+El filtro se aplica en SQL antes de limitar la página; mantiene fecha/ID como
+cursor. Crear con etiquetas es atómico e idempotente: una etiqueta inválida
+revierte la publicación; cambiar etiquetas en el reintento de la misma clave
+da conflicto. El reintento no devuelve texto oculto.
+
+JavaFX conserva la distribución de prototipo por preferencia del usuario. Añade
+Administrar comunidad para ADMIN, formularios de datos/reglas/contexto, miembros
+y roles, etiquetas, filtro y asignación por autor. El selector de autor reemplaza
+las etiquetas por una selección o ninguna; la API permite hasta cinco.
+La publicación recibe la etiqueta del filtro activo. La cola de moderación sigue
+reservada a MODERATOR/ADMIN; la nueva pantalla de administración solo a ADMIN.
+
+Rutas dentro de /api/communities/{id}:
+
+| Ruta | Permiso |
+| --- | --- |
+| GET /administration | ADMIN local; devuelve alias/UUID/rol/estado, no logins ni contraseñas |
+| PUT raíz de comunidad | ADMIN local; name, description, rules, version y offeringId opcional |
+| PUT /members | ADMIN local; accountId o login existente, role y state |
+| GET /tags y /context | Miembro activo; etiquetas activas y contexto local mínimo |
+| PUT /tags | ADMIN local; id opcional, name y active; retirar con active=false |
+| PUT /posts/{postId}/tags | Autor miembro activo, publicación visible; tagIds |
+| GET /posts?tagId=… | Miembro activo; filtro opcional añadido a la ruta existente |
+
+Mantener cookies/CSRF en todos los PUT y POST. El autor siempre se deriva de la
+sesión; ni role ni accountId del cuerpo conceden privilegios al solicitante.
+
+Verificación: 23 pruebas de integración y 3 unitarias backend; cliente 3 pruebas.
+Casos nuevos: admisión, retiro/reactivación/suspensión, autoascenso rechazado,
+último administrador concurrente, versión antigua, privacidad, vínculo sin
+matricular, etiquetas ajenas/retiradas, cursor filtrado y rollback/reintentos.
+Son pruebas automáticas, no aprobación visual de los formularios nuevos.
+
+Guía reproducible: [PHASE2-QUICKSTART.md](PHASE2-QUICKSTART.md).
+
+Verificación local real: preflight V1–V6 exitosas, 14 cuentas y 16 publicaciones
+conservadas antes de V7. Se creó un respaldo privado con catálogo legible
+(ruta fuera de Git: .replica-work/phase2-v7-backup.txt). V7 aplicada con Flyway;
+runtime reiniciado en loopback 8080. qa.pilot.admin tiene ADMIN solamente en
+sistemas-piloto. Mediante API se comprobó su snapshot administrativo, creación
+de [QA] Programacion y publicación [QA FASE2] filtrada correctamente. Los demás
+contenidos se conservaron; ahora hay una publicación sintética adicional.
+Se cerró la sesión HTTP de comprobación. No se verificó visualmente esta UI.
 
 ## Fase 1: diagnóstico y cambios de esta entrega
 
@@ -91,7 +157,7 @@ Solo se marca cada caso al observarlo o recibir resultado del usuario. Copiar
 las contraseñas con pilot-credentials.ps1 o qa-credentials.ps1; no registrarlas.
 Consultar PILOT-QUICKSTART para arranque y TEAM-EXPRESS para otra computadora.
 
-## Preparación de fase 2 y decisiones pendientes de implementación
+## Decisiones de fase 2 (criterios iniciales, implementación descrita arriba)
 
 - Universidad/carrera declaradas no conceden membresía. Community/Membership
   ya son independientes de student y enrollment: conservarlas.
@@ -104,8 +170,8 @@ Consultar PILOT-QUICKSTART para arranque y TEAM-EXPRESS para otra computadora.
 - Administrador de comunidad es un rol comunitario, no superusuario global.
   La protección del último administrador deberá serializar modificaciones por
   comunidad para impedir la retirada simultánea de todos.
-- Estados propuestos: ACTIVE, REMOVED, SUSPENDED; transición explícita y rechazo
-  inmediato en cada función SQL. No sustituir el booleano aplicado sin migración.
+- Estados implementados por V7: ACTIVE, REMOVED, SUSPENDED; transición explícita
+  y rechazo inmediato conservando el booleano aplicado mediante trigger.
 - Etiquetas con ID y unicidad dentro de comunidad; relación con publicación que
   impida asignar etiquetas de otra comunidad. Filtrado en servidor con cursor.
 
@@ -117,6 +183,9 @@ v1; aún no cumple el diseño Hub Académico ni el requisito de evitar N+1.
 Comentarios/reportes se cargan completos. Falta idempotencia de comentarios,
 control de versión de ediciones y recuperación de borradores por cuenta.
 No hay límite de peticiones ni reset manual publicado como procedimiento seguro.
+Administración lista completa de miembros y etiquetas: pendiente limitar/paginar
+antes de un piloto grande. El filtro se conserva al paginar/actualizar/publicar;
+volver desde comentarios puede reiniciar el filtro en el prototipo actual.
 Nada de esto se declara implementado porque figure en este plan.
 
 La prueba en otra computadora y HTTPS son bloqueos externos de fase 5; no se

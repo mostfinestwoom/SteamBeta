@@ -5,6 +5,10 @@ incluye cuentas independientes, registro JavaFX, comunidades, publicaciones,
 comentarios, reportes y moderación inicial. Consulta
 [PILOT-QUICKSTART.md](PILOT-QUICKSTART.md) para ejecutarla y probarla.
 
+Administración, membresías, etiquetas y filtros de fase 2:
+[PHASE2-QUICKSTART.md](PHASE2-QUICKSTART.md). Evidencia y pendientes vigentes:
+[COMMUNITY-V1-STATUS.md](COMMUNITY-V1-STATUS.md).
+
 La [guía local paso a paso](LOCAL-QUICKSTART.md) indica qué abrir y qué comandos
 ejecutar. La [verificación local](LOCAL-VERIFICATION.md) distingue los resultados
 de la API real de las comprobaciones visuales pendientes.
