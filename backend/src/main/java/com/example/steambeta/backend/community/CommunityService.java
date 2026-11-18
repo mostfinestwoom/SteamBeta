@@ -19,7 +19,7 @@ public class CommunityService {
     public record Post(UUID id, UUID communityId, UUID authorAccountId, String authorAlias, String title,
                        String body, Instant createdAt, String status, long commentCount) {}
     public record Page(List<Post> posts, Instant nextBeforeTime, UUID nextBeforeId) {}
-    public record Draft(UUID requestKey, String title, String body) {}
+    public record Draft(UUID requestKey, String title, String body, List<UUID> tagIds) {}
     public record Comment(UUID id, UUID postId, UUID authorAccountId, String authorAlias, String body,
                           String status, Instant createdAt, Instant updatedAt) {}
     public record CommentDraft(String body) {}
@@ -43,13 +43,13 @@ public class CommunityService {
     }
 
     @Transactional
-    public Page posts(UUID communityId, Instant beforeTime, UUID beforeId, int limit) {
+    public Page posts(UUID communityId, Instant beforeTime, UUID beforeId, int limit, UUID tagId) {
         if (limit < 1 || limit > 50 || (beforeTime == null) != (beforeId == null)) throw bad();
-        var rows = jdbc.query("select * from replica.community_posts(?, ?, ?, ?, ?)", (rs, row) -> new Post(
+        var rows = jdbc.query("select * from replica.community_posts_filtered(?, ?, ?, ?, ?, ?)", (rs, row) -> new Post(
                         rs.getObject("id", UUID.class), rs.getObject("community_id", UUID.class),
                         rs.getObject("author_account_id", UUID.class), rs.getString("author_alias"), rs.getString("title"),
                         rs.getString("body"), rs.getTimestamp("created_at").toInstant(), rs.getString("status"), rs.getLong("comment_count")),
-                accounts.current().accountId(), communityId, beforeTime == null ? null : Timestamp.from(beforeTime), beforeId, limit + 1);
+                accounts.current().accountId(), communityId, beforeTime == null ? null : Timestamp.from(beforeTime), beforeId, limit + 1,tagId);
         if (rows.size() <= limit) return new Page(rows, null, null);
         var visible = List.copyOf(rows.subList(0, limit));
         var last = visible.getLast();
@@ -59,9 +59,18 @@ public class CommunityService {
     @Transactional
     public Post create(UUID communityId, Draft draft) {
         if (draft == null || draft.requestKey() == null) throw bad();
-        return jdbc.queryForObject("select * from replica.create_community_post(?, ?, ?, ?, ?)",
-                (rs, row) -> post(rs), accounts.current().accountId(), communityId,
-                draft.requestKey(), text(draft.title(), 3, 160), text(draft.body(), 1, 10000));
+        String title=text(draft.title(),3,160),body=text(draft.body(),1,10000);
+        var tags=draft.tagIds()==null?List.<UUID>of():draft.tagIds();
+        if(tags.size()>5||tags.stream().anyMatch(java.util.Objects::isNull))throw bad();
+        UUID actor=accounts.current().accountId();
+        return jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Post>) connection->{
+            var array=connection.createArrayOf("uuid",tags.toArray());
+            try(var statement=connection.prepareStatement("select * from replica.create_tagged_community_post(?,?,?,?,?,?)")){
+                statement.setObject(1,actor);statement.setObject(2,communityId);statement.setObject(3,draft.requestKey());
+                statement.setString(4,title);statement.setString(5,body);statement.setArray(6,array);
+                try(var rs=statement.executeQuery()){if(!rs.next())throw new SQLException("Post result missing");return post(rs);}
+            }finally{array.free();}
+        });
     }
 
     @Transactional

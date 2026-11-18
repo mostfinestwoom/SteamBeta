@@ -840,6 +840,103 @@ class PersistenceIT {
         assertEquals(0,count("select count(*) from replica.community_post where community_id=?",pilot));
     }
 
+    @Test void administrationScopesRolesVersionsMembershipAndLocalAcademicLink() throws Exception {
+        var admin=communityAccount("Community admin");var member=communityAccount("Ordinary member");var other=communityAccount("Other admin");
+        UUID pilot=community(),foreign=community();join(pilot,admin,"ADMIN");join(pilot,member,"MEMBER");join(foreign,other,"ADMIN");
+        var json=bean(tools.jackson.databind.ObjectMapper.class);String root="/api/communities/"+pilot;
+        assertEquals(401,new Browser().get(root+"/administration").statusCode());
+        assertEquals(404,member.browser().get(root+"/administration").statusCode());assertEquals(404,other.browser().get(root+"/administration").statusCode());
+        var snapshot=admin.browser().get(root+"/administration");assertEquals(200,snapshot.statusCode());
+        assertFalse(snapshot.body().contains(admin.login()));assertFalse(snapshot.body().contains("password"));
+        var f=fixture();long enrollment=count("select count(*) from replica.enrollment"),members=count("select count(*) from replica.community_membership");
+        String settings=json.writeValueAsString(Map.of("name","Renamed pilot","description","Independent group","rules","Respect members",
+                "version",0,"offeringId",f.offering));
+        assertEquals(403,admin.browser().jsonMethod("PUT",root,settings,false).statusCode());
+        assertEquals(204,admin.browser().jsonMethod("PUT",root,settings,true).statusCode());
+        assertEquals(409,admin.browser().jsonMethod("PUT",root,settings,true).statusCode());
+        var context=json.readTree(member.browser().get(root+"/context").body());assertEquals(f.offering.toString(),context.get("offeringId").asText());
+        assertEquals(enrollment,count("select count(*) from replica.enrollment"));assertEquals(members,count("select count(*) from replica.community_membership"));
+        String self=json.writeValueAsString(Map.of("accountId",member.id(),"role","ADMIN","state","ACTIVE"));
+        assertEquals(404,member.browser().jsonMethod("PUT",root+"/members",self,true).statusCode());
+        String retire=json.writeValueAsString(Map.of("accountId",member.id(),"role","MEMBER","state","REMOVED"));
+        assertEquals(204,admin.browser().jsonMethod("PUT",root+"/members",retire,true).statusCode());
+        assertEquals(404,member.browser().get(root+"/posts").statusCode());
+        assertEquals(200,member.browser().get("/api/account").statusCode(),"Session remains valid, community permission does not");
+        String restore=json.writeValueAsString(Map.of("accountId",member.id(),"role","MEMBER","state","ACTIVE"));
+        assertEquals(204,admin.browser().jsonMethod("PUT",root+"/members",restore,true).statusCode());
+        assertEquals(200,member.browser().get(root+"/posts").statusCode());
+        String suspend=json.writeValueAsString(Map.of("accountId",member.id(),"role","MEMBER","state","SUSPENDED"));
+        assertEquals(204,admin.browser().jsonMethod("PUT",root+"/members",suspend,true).statusCode());
+        assertEquals(404,member.browser().get(root+"/posts").statusCode());
+        assertEquals(409,admin.browser().jsonMethod("PUT",root+"/members",json.writeValueAsString(Map.of("accountId",admin.id(),"role","MEMBER","state","ACTIVE")),true).statusCode());
+        // Admission by login does not expose the login in the member projection.
+        var admitted=communityAccount("Invited member");
+        assertEquals(204,admin.browser().jsonMethod("PUT",root+"/members",json.writeValueAsString(Map.of("login",admitted.login(),"role","MEMBER","state","ACTIVE")),true).statusCode());
+        assertFalse(admin.browser().get(root+"/administration").body().contains(admitted.login()));
+    }
+
+    @Test void tagsAreScopedRetirableAndFilteredBeforeCursorPagination() throws Exception {
+        var admin=communityAccount("Tag admin");var author=communityAccount("Tagged author");UUID a=community(),b=community();
+        join(a,admin,"ADMIN");join(b,admin,"ADMIN");join(a,author,"MEMBER");
+        var json=bean(tools.jackson.databind.ObjectMapper.class);String root="/api/communities/"+a;
+        var created=admin.browser().jsonMethod("PUT",root+"/tags","{\"name\":\"Calculo\",\"active\":true}",true);
+        assertEquals(200,created.statusCode());String tag=json.readTree(created.body()).asText();
+        assertEquals(409,admin.browser().jsonMethod("PUT",root+"/tags","{\"name\":\"calculo\",\"active\":true}",true).statusCode());
+        assertEquals(404,author.browser().jsonMethod("PUT",root+"/tags","{\"name\":\"Forbidden\",\"active\":true}",true).statusCode());
+        var foreign=admin.browser().jsonMethod("PUT","/api/communities/"+b+"/tags","{\"name\":\"Other\",\"active\":true}",true);
+        String foreignId=json.readTree(foreign.body()).asText();String first=null;
+        for(int i=0;i<3;i++) {
+            var payload=new HashMap<String,Object>();payload.put("requestKey",UUID.randomUUID());payload.put("title","Tagged question "+i);payload.put("body","Body");payload.put("tagIds",List.of(tag));
+            var result=author.browser().jsonPost(root+"/posts",json.writeValueAsString(payload),true);assertEquals(201,result.statusCode());first=json.readTree(result.body()).get("id").asText();
+        }
+        assertEquals(201,author.browser().jsonPost(root+"/posts",postPayload(UUID.randomUUID(),"Untagged question","Excluded"),true).statusCode());
+        var page=json.readTree(author.browser().get(root+"/posts?limit=2&tagId="+tag).body());assertEquals(2,page.get("posts").size());
+        String cursor="&beforeTime="+java.net.URLEncoder.encode(page.get("nextBeforeTime").asText(),java.nio.charset.StandardCharsets.UTF_8)+"&beforeId="+page.get("nextBeforeId").asText();
+        var next=json.readTree(author.browser().get(root+"/posts?limit=2&tagId="+tag+cursor).body());assertEquals(1,next.get("posts").size());
+        assertEquals(404,author.browser().get(root+"/posts?tagId="+foreignId).statusCode());
+        assertEquals(400,author.browser().jsonMethod("PUT",root+"/posts/"+first+"/tags","{\"tagIds\":[\""+foreignId+"\"]}",true).statusCode());
+        assertEquals(404,admin.browser().jsonMethod("PUT",root+"/posts/"+first+"/tags","{\"tagIds\":[]}",true).statusCode());
+        assertEquals(204,author.browser().jsonMethod("PUT",root+"/posts/"+first+"/tags","{\"tagIds\":[]}",true).statusCode());
+        assertEquals(200,admin.browser().jsonMethod("PUT",root+"/tags","{\"id\":\""+tag+"\",\"name\":\"Calculo\",\"active\":false}",true).statusCode());
+        assertTrue(json.readTree(author.browser().get(root+"/tags").body()).isEmpty());
+        assertEquals(404,author.browser().get(root+"/posts?tagId="+tag).statusCode());
+        assertEquals(2,count("select count(*) from replica.community_post_tag where tag_id=?",UUID.fromString(tag)));
+    }
+
+    @Test void taggedCreationIsAtomicAndItsRetryCannotChangeTagIntent() throws Exception {
+        var admin=communityAccount("Atomic tag admin");var writer=communityAccount("Atomic tag writer");UUID pilot=community();
+        join(pilot,admin,"ADMIN");join(pilot,writer,"MEMBER");String root="/api/communities/"+pilot;
+        var json=bean(tools.jackson.databind.ObjectMapper.class);
+        String tag=json.readTree(admin.browser().jsonMethod("PUT",root+"/tags","{\"name\":\"Programacion\",\"active\":true}",true).body()).asText();
+        UUID key=UUID.randomUUID();
+        var payload=new HashMap<String,Object>();payload.put("requestKey",key);payload.put("title","Atomic creation");payload.put("body","Body");payload.put("tagIds",List.of(UUID.randomUUID()));
+        assertEquals(400,writer.browser().jsonPost(root+"/posts",json.writeValueAsString(payload),true).statusCode());
+        assertEquals(0,count("select count(*) from replica.community_post where community_id=?",pilot));
+        payload.put("tagIds",List.of(tag));String body=json.writeValueAsString(payload);
+        var outcomes=simultaneous(()->writer.browser().jsonPost(root+"/posts",body,true),()->writer.browser().jsonPost(root+"/posts",body,true));
+        assertEquals(201,outcomes.getFirst().statusCode());assertEquals(201,outcomes.getLast().statusCode());
+        assertEquals(1,count("select count(*) from replica.community_post where community_id=?",pilot));
+        payload.put("tagIds",List.of());
+        assertEquals(409,writer.browser().jsonPost(root+"/posts",json.writeValueAsString(payload),true).statusCode());
+        String id=json.readTree(outcomes.getFirst().body()).get("id").asText();
+        assertEquals(204,admin.browser().jsonPost(root+"/moderation/hide",json.writeValueAsString(Map.of(
+                "targetType","POST","targetId",id,"reason","Hide replay target")),true).statusCode());
+        assertEquals(404,writer.browser().jsonPost(root+"/posts",body,true).statusCode(),"Replay must not return hidden text");
+    }
+
+    @Test void concurrentAdminDemotionsCannotRemoveTheLastAdministrator() throws Exception {
+        var first=communityAccount("First administrator");var second=communityAccount("Second administrator");UUID pilot=community();
+        join(pilot,first,"ADMIN");join(pilot,second,"ADMIN");
+        var outcomes=simultaneous(()->demote(pilot,first.id()),()->demote(pilot,second.id()));
+        assertEquals(Set.of("OK","P1409"),new HashSet<>(outcomes));
+        assertEquals(1,count("select count(*) from replica.community_membership where community_id=? and active and role='ADMIN'",pilot));
+    }
+    private String demote(UUID community,UUID actor) throws Exception {
+        try(var c=login("fixture_runtime")) {
+            scalar(c,"select replica.set_community_member(?,?,?,null,'MEMBER','ACTIVE')",actor,community,actor);return "OK";
+        } catch(SQLException failure){return failure.getSQLState();}
+    }
+
     @Test void runtimeCannotWriteOrInvokeAcademicFunctions() throws Exception {
         var f=fixture();
         try(var c=login("fixture_runtime")) {

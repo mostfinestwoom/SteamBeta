@@ -23,8 +23,9 @@ public class CommunityController {
     public CommunityService.Page posts(@PathVariable UUID communityId,
                                       @RequestParam(required = false) Instant beforeTime,
                                       @RequestParam(required = false) UUID beforeId,
+                                      @RequestParam(required = false) UUID tagId,
                                       @RequestParam(defaultValue = "20") int limit) {
-        return community.posts(communityId, beforeTime, beforeId, limit);
+        return community.posts(communityId, beforeTime, beforeId, limit,tagId);
     }
 
     @PostMapping("/api/communities/{communityId}/posts")

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][ValidateSet('qa.pilot.outsider','qa.pilot.second.member')][string]$CopyPasswordFor)
+param([Parameter(Mandatory=$true)][ValidateSet('qa.pilot.outsider','qa.pilot.second.member','qa.pilot.admin')][string]$CopyPasswordFor)
 $ErrorActionPreference='Stop'
 $path=Join-Path $env:LOCALAPPDATA "ReplicaSteam/persistence/api-check-$CopyPasswordFor.credentials.dpapi.json"
 $stored=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json
