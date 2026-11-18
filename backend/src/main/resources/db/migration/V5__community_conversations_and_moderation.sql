@@ -81,7 +81,7 @@ BEGIN
            CASE WHEN p.status = 'DELETED' THEN 'Publicación eliminada' ELSE p.title END,
            CASE WHEN p.status = 'ACTIVE' THEN p.body ELSE NULL END,
            p.created_at, p.status,
-           (SELECT count(*) FROM replica.community_comment c WHERE c.post_id = p.id AND c.status = 'ACTIVE')
+           (SELECT count(*) FROM replica.community_comment c WHERE c.post_id = p.id AND c.status <> 'DELETED')
     FROM replica.community_post p
     JOIN replica.account_profile a ON a.account_id = p.author_account_id
     WHERE p.community_id = p_community AND p.status <> 'HIDDEN'

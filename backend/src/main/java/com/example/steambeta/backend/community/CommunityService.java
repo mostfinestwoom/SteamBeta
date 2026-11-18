@@ -122,7 +122,8 @@ public class CommunityService {
     }
 
     @Transactional public void resolve(UUID community, UUID report, Resolution resolution) {
-        if (resolution == null || !List.of("RESOLVED", "DISMISSED").contains(resolution.decision())) throw bad();
+        if (resolution == null || resolution.decision() == null
+                || !List.of("RESOLVED", "DISMISSED").contains(resolution.decision())) throw bad();
         jdbc.queryForObject("select replica.resolve_community_report(?, ?, ?, ?, ?)", Object.class,
                 accounts.current().accountId(), community, report, resolution.decision(), text(resolution.note(), 3, 1000));
     }

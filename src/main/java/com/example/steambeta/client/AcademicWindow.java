@@ -144,7 +144,18 @@ public final class AcademicWindow {
         },error->{if(!scope.current(epoch,request))return;if(expired(error))return;detail.getChildren().setAll(label("No se pudo cargar esta materia. Selecciona otra o actualiza la biblioteca.","error"));});
     }
     private boolean expired(Throwable error) {
-        if(error instanceof ApiClient.Failure failure && failure.status()==401){var old=api;access("La sesión venció. Vuelve a entrar.");if(old!=null)old.clear();return true;}return false;
+        if(error instanceof ApiClient.Failure failure && failure.status()==401){var old=api;access("La sesión venció. Vuelve a entrar.");if(old!=null)old.clear();return true;}
+        // An expired session rejects a mutating request at the CSRF filter (403)
+        // before authentication can return 401. Probe identity off the FX thread.
+        if(error instanceof ApiClient.Failure failure && failure.status()==403 && api!=null){
+            var current=api;
+            work(current::profile, ignored -> messageDialog(message(error)), probe -> {
+                if(probe instanceof ApiClient.Failure denied && denied.status()==401)expired(probe);
+                else messageDialog(message(error));
+            });
+            return true;
+        }
+        return false;
     }
     private void registration() {
         long epoch = scope.reset();

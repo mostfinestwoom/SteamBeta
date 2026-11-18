@@ -84,6 +84,13 @@ class PersistenceIT {
                     """, upgradedAccount, "upgrade." + upgradedAccount, upgradedUniversity, upgradedStudent);
             c.commit();
         }
+        // Reproduce the actual applied V5 history before upgrading, without repair.
+        org.flywaydb.core.Flyway.configure()
+                .dataSource(url, "fixture_migrator", password)
+                .defaultSchema("replica_meta").schemas("replica_meta")
+                .placeholders(Map.of("backendLogin", "fixture_runtime"))
+                .target("5").load().migrate();
+        assertEquals(-689475352, ((Number) scalarChecksumV5()).intValue());
         try (var migrationApp = new SpringApplicationBuilder(BackendApplication.class)
                 .run("--spring.profiles.active=migration",
                      "--REPLICA_DB_URL="+url,
@@ -108,6 +115,9 @@ class PersistenceIT {
         ACTOR.remove();
     }
     private Connection admin() throws SQLException { return DriverManager.getConnection(url,adminUser,adminPassword); }
+    private Object scalarChecksumV5() throws SQLException {
+        try(var c=admin()) { return scalar(c,"select checksum from replica_meta.flyway_schema_history where version='5'"); }
+    }
     private Connection login(String user) throws SQLException { return DriverManager.getConnection(url,user,password); }
     private <T> T as(UUID university, UUID student, Supplier<T> action) {
         ACTOR.set(new ActorProvider.Actor(university, student));
@@ -784,6 +794,50 @@ class PersistenceIT {
         assertEquals("Preserved reply",json.readTree(member.browser().get(parentComments).body()).get(0).get("body").asText());
         assertEquals(404,member.browser().jsonPost(parentComments,"{\"body\":\"New response after delete\"}",true).statusCode());
         assertTrue(count("select count(*) from replica.community_moderation_event where community_id=?",pilot)>=2);
+    }
+
+    @Test void moderatorInOneCommunityIsOnlyMemberElsewhereAndHiddenCommentsDoNotCount() throws Exception {
+        var moderator=communityAccount("Scoped moderator");
+        var author=communityAccount("Boundary author");
+        var empty=communityAccount("No memberships");
+        UUID a=community(),b=community();
+        join(a,moderator,"MODERATOR");join(b,moderator,"MEMBER");join(b,author,"MEMBER");
+        var json=bean(tools.jackson.databind.ObjectMapper.class);
+        String root="/api/communities/"+b;
+        var post=author.browser().jsonPost(root+"/posts",postPayload(UUID.randomUUID(),"Boundary test","Visible content"),true);
+        assertEquals(201,post.statusCode());
+        String id=json.readTree(post.body()).get("id").asText();
+        String payload=json.writeValueAsString(Map.of("targetType","POST","targetId",id,"reason","Boundary check"));
+        assertEquals(404,moderator.browser().get(root+"/moderation/reports").statusCode());
+        assertEquals(404,moderator.browser().jsonPost(root+"/moderation/hide",payload,true).statusCode());
+        assertEquals(404,empty.browser().get(root+"/posts/"+id+"/comments").statusCode());
+        assertEquals(404,empty.browser().jsonPost(root+"/posts/"+id+"/comments","{\"body\":\"Unauthorized\"}",true).statusCode());
+
+        UUID conversation=community();join(conversation,moderator,"MODERATOR");join(conversation,author,"MEMBER");
+        root="/api/communities/"+conversation;
+        var visible=author.browser().jsonPost(root+"/posts",postPayload(UUID.randomUUID(),"Counter test","Visible parent"),true);
+        id=json.readTree(visible.body()).get("id").asText();
+        var comment=author.browser().jsonPost(root+"/posts/"+id+"/comments","{\"body\":\"To hide\"}",true);
+        assertEquals(201,comment.statusCode());
+        String commentId=json.readTree(comment.body()).get("id").asText();
+        assertEquals(1,json.readTree(author.browser().get(root+"/posts").body()).get("posts").get(0).get("commentCount").asInt());
+        assertEquals(204,moderator.browser().jsonPost(root+"/moderation/hide",json.writeValueAsString(Map.of(
+                "targetType","COMMENT","targetId",commentId,"reason","Confirmed rule violation")),true).statusCode());
+        assertEquals(0,json.readTree(author.browser().get(root+"/posts").body()).get("posts").get(0).get("commentCount").asInt());
+        assertEquals(400,moderator.browser().jsonPost(root+"/moderation/reports/"+UUID.randomUUID()+"/resolution",
+                "{\"note\":\"Missing decision\"}",true).statusCode());
+    }
+
+    @Test void lostSessionRejectsMutationsBeforeAuthenticationAndProfileDetectsExpiry() throws Exception {
+        var account=communityAccount("Expired session account");
+        UUID pilot=community();join(pilot,account,"MEMBER");
+        var browser=account.browser();
+        assertEquals(204,browser.post("/api/auth/logout","",true).statusCode());
+        // Keep the stale CSRF token, as JavaFX does after a server restart/expiry.
+        assertEquals(403,browser.jsonPost("/api/communities/"+pilot+"/posts",
+                postPayload(UUID.randomUUID(),"Stale session","Never saved"),true).statusCode());
+        assertEquals(401,browser.get("/api/account").statusCode());
+        assertEquals(0,count("select count(*) from replica.community_post where community_id=?",pilot));
     }
 
     @Test void runtimeCannotWriteOrInvokeAcademicFunctions() throws Exception {
