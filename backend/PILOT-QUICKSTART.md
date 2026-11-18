@@ -1,5 +1,10 @@
 # Prueba local del piloto de comunidad
 
+La estabilización actual y las evidencias del 18/11 se registran en
+[COMMUNITY-V1-STATUS.md](COMMUNITY-V1-STATUS.md). En la máquina del desarrollador
+ya está aplicada V6, sin repetir migraciones previas. En otras copias debe
+revisarse el checksum de V5 antes de actualizar, según ese documento.
+
 Esta guía valida el recorrido en JavaFX con cuentas de prueba. La cuenta, alias y
 perfil son independientes de cualquier matrícula institucional. No usar cuentas
 reales: la moderación y los reportes son herramientas iniciales de piloto.

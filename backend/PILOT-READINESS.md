@@ -1,5 +1,9 @@
 # Preparación del piloto — registro de resultados
 
+Seguimiento vigente de las cinco fases y evidencias nuevas:
+[COMMUNITY-V1-STATUS.md](COMMUNITY-V1-STATUS.md). Lo siguiente conserva el corte
+histórico de preparación del 16/11; no equivale a aceptación actual.
+
 Fecha: 2026-11-16. Rama: codex/community-foundation.
 La revisión visual se realiza con el usuario, un paso por turno. No se declara
 aceptada hasta registrar resultados reales de la ventana.

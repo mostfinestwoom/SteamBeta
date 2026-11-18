@@ -1,5 +1,8 @@
 # SteamBeta · Comunidad universitaria
 
+Estado vigente y criterios de cierre por fase:
+[Comunidad v1](backend/COMMUNITY-V1-STATUS.md).
+
 La prioridad es una comunidad universitaria independiente de registros académicos.
 Esta rama incluye registro JavaFX, comunidades, publicaciones, comentarios,
 reportes y moderación. Sigue [la guía del piloto](backend/PILOT-QUICKSTART.md)
