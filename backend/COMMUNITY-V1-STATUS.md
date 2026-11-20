@@ -9,12 +9,55 @@ evidencia de aceptación. El alcance futuro incluye votos autorizados en fase 3.
 | 1 Estabilización | Recorrido implementado; usuario confirmó comentarios y eliminación además del recorrido anterior | Conserva pendientes visuales de moderación, errores y respuestas tardías; no bloquean el avance por instrucción del usuario |
 | 2 Organización | API y JavaFX de administración, membresías, roles, etiquetas/filtros y vínculo local opcional implementados | Aceptación visual de administración; controles API comprobados en base desechable |
 | 3 Descubrimiento | Votos idempotentes, búsqueda literal, combinación de etiquetas, orden reciente/puntuación y JavaFX implementados | Aceptación visual diferida y prueba de volumen |
-| 4 Moderación operativa | Perfil propio mínimo; reportes y auditoría; ocultar/resolver atómico | Perfil público/edición, actividad filtrada, suspensiones, reportes paginados, versiones y conservación |
+| 4A Perfiles | Perfil editable/versionado, perfil público mínimo y actividad filtrada/paginada implementados | Aceptación visual diferida |
+| 4B Moderación operativa | Suspensiones V7 y reportes/auditoría existentes se reutilizan | Reportes paginados, operación de suspensiones, conservación y acceso |
+| 4C Rendimiento e integridad UI | Red asíncrona y guard de sesión existentes | Feed virtualizado, detalle separado, comentarios paginados/idempotentes, versiones de contenido y borradores por cuenta |
 | 5 Distribución | Maven, scripts Windows, DPAPI y propuesta remota documentados | Instalador Windows, recuperación de acceso, límites, restauración actual, HTTPS privado y prueba en otra computadora |
 
 El usuario autorizó continuar el desarrollo con pruebas manuales diferidas.
 No se declara aprobación visual de casos aún no observados. Este lote implementa
 fase 2 y ahora fase 3; fases 4–5 se entregarán separadamente.
+
+## Aceptación y división de fase 4
+
+El usuario acepta fase 3 como implementada, manteniendo aceptación visual y
+volumen pendientes. Antes de 4A se inició backend local actualizado con V8 sin
+ejecutar Migration; check-v8-api.ps1 verificó login/listado/voto/retirada/búsqueda
+contra steam_academico. Restauró el voto previo y cerró sesión; no creó contenido.
+El script usa cuentas y credenciales QA DPAPI locales, no es portable a otro
+Windows sin preparar cuentas propias. No revela contraseñas/cookies/tokens.
+
+Se implementa solo 4A en esta entrega. 4B reutilizará los estados V7, añadirá
+paginación de reportes y concretará conservación y acceso. 4C sustituirá el
+feed por listas virtualizadas y detalle separado, paginará comentarios y añadirá
+idempotencia, versiones de contenido y borradores por cuenta/comunidad. El límite
+de 50 tarjetas NO elimina N+1 ni constituye virtualización. No se implementan
+estas tareas futuras por el mero hecho de quedar documentadas.
+
+4A reutiliza account_profile con descripción y versión (V9 nueva). Alias 2–60,
+descripción 0–300 y declaraciones opcionales hasta 120. No se cambian contratos
+académicos ni GET /api/account. El perfil ajeno requiere comunidad activa en
+común. La actividad contiene posts/comments visibles para el espectador y
+filtra antes de paginar, incluyendo el estado del padre de cada comentario.
+La versión propia evita sobrescrituras; no se expone en la proyección pública.
+El editor se deriva de sesión. La edición no otorga verificación/roles/matrícula.
+
+Rutas nuevas: GET/PUT /api/account/profile; GET /api/profiles/{accountId};
+GET /api/profiles/{accountId}/activity con cursor fecha/ID y límite 1–50.
+JavaFX añade Mi perfil, Perfil del autor, edición propia y actividad paginada.
+La distribución sigue siendo de prototipo, sin dar por aceptadas estas pantallas.
+
+Pruebas de 4A: 27 integración y 3 unitarias backend, 3 cliente aprobadas.
+Incluyen edición concurrente (una 200 y una 409), validación, campos de identidad
+inyectados ignorados, perfil ajeno sin acceso, revocación, actividad de dos
+comunidades, padres ocultos, contenido eliminado y filtrado antes del cursor.
+No son evidencia visual ni prueba de volumen. Guía: PHASE4A-QUICKSTART.md.
+
+V9 aplicada localmente tras respaldo privado nuevo (catálogo pg_restore legible,
+ruta en .replica-work/4a-backup.txt). El procedimiento de recuperación histórico
+se conserva; no se afirma un nuevo ensayo de restauración. V1–V8 se validaron,
+no se reaplicaron. Se conservaron 14 cuentas y 17 publicaciones. Backend V9
+reiniciado; la sesión de prueba V8 anterior se cerró y su voto quedó restaurado.
 
 ## Entrega de fase 3 — 2026-11-20
 

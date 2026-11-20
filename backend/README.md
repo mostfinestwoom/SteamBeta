@@ -10,6 +10,7 @@ Administración, membresías, etiquetas y filtros de fase 2:
 [COMMUNITY-V1-STATUS.md](COMMUNITY-V1-STATUS.md).
 
 Votos, búsqueda y ordenación: [PHASE3-QUICKSTART.md](PHASE3-QUICKSTART.md).
+Perfiles editables y actividad: [PHASE4A-QUICKSTART.md](PHASE4A-QUICKSTART.md).
 El acceso remoto y la distribución siguen pendientes de la fase 5.
 
 La [guía local paso a paso](LOCAL-QUICKSTART.md) indica qué abrir y qué comandos
