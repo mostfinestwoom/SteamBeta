@@ -144,7 +144,7 @@ Windows; detalles, variables y contratos REST en [backend/README.md](backend/REA
 
 Las pruebas de integración exigen una base vacía replica_test_* en un clúster
 desechable; nunca usar datos reales como fixtures. La entrega vigente aprobó
-3 pruebas del cliente, 3 unitarias backend y 23 IT PostgreSQL. Las pantallas
+3 pruebas del cliente, 3 unitarias backend y 25 IT PostgreSQL. Las pantallas
 nuevas deben revisarse visualmente con los pasos de
 [PILOT-QUICKSTART](backend/PILOT-QUICKSTART.md); los resultados HTTP no se
 presentan como aceptación visual. Ver [REPLICA-STATE](backend/REPLICA-STATE.md).

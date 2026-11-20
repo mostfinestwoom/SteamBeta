@@ -9,6 +9,9 @@ Administración, membresías, etiquetas y filtros de fase 2:
 [PHASE2-QUICKSTART.md](PHASE2-QUICKSTART.md). Evidencia y pendientes vigentes:
 [COMMUNITY-V1-STATUS.md](COMMUNITY-V1-STATUS.md).
 
+Votos, búsqueda y ordenación: [PHASE3-QUICKSTART.md](PHASE3-QUICKSTART.md).
+El acceso remoto y la distribución siguen pendientes de la fase 5.
+
 La [guía local paso a paso](LOCAL-QUICKSTART.md) indica qué abrir y qué comandos
 ejecutar. La [verificación local](LOCAL-VERIFICATION.md) distingue los resultados
 de la API real de las comprobaciones visuales pendientes.

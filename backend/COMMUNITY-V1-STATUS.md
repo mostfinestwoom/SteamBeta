@@ -1,6 +1,6 @@
 # SteamBeta Comunidad v1 — seguimiento único
 
-Actualizado: 2026-11-18. Esta es la fuente vigente para el cierre de las cinco
+Actualizado: 2026-11-20. Esta es la fuente vigente para el cierre de las cinco
 fases. REPLICA-STATE conserva historia; las guías contienen instrucciones, no
 evidencia de aceptación. El alcance futuro incluye votos autorizados en fase 3.
 
@@ -8,13 +8,61 @@ evidencia de aceptación. El alcance futuro incluye votos autorizados en fase 3.
 | --- | --- | --- |
 | 1 Estabilización | Recorrido implementado; usuario confirmó comentarios y eliminación además del recorrido anterior | Conserva pendientes visuales de moderación, errores y respuestas tardías; no bloquean el avance por instrucción del usuario |
 | 2 Organización | API y JavaFX de administración, membresías, roles, etiquetas/filtros y vínculo local opcional implementados | Aceptación visual de administración; controles API comprobados en base desechable |
-| 3 Descubrimiento | Feed reciente con cursor | Votos idempotentes/concurrentes, búsqueda y orden por puntuación, UI y privacidad |
+| 3 Descubrimiento | Votos idempotentes, búsqueda literal, combinación de etiquetas, orden reciente/puntuación y JavaFX implementados | Aceptación visual diferida y prueba de volumen |
 | 4 Moderación operativa | Perfil propio mínimo; reportes y auditoría; ocultar/resolver atómico | Perfil público/edición, actividad filtrada, suspensiones, reportes paginados, versiones y conservación |
 | 5 Distribución | Maven, scripts Windows, DPAPI y propuesta remota documentados | Instalador Windows, recuperación de acceso, límites, restauración actual, HTTPS privado y prueba en otra computadora |
 
 El usuario autorizó continuar el desarrollo con pruebas manuales diferidas.
 No se declara aprobación visual de casos aún no observados. Este lote implementa
-fase 2; las fases 3–5 siguen pendientes y se entregarán separadamente.
+fase 2 y ahora fase 3; fases 4–5 se entregarán separadamente.
+
+## Entrega de fase 3 — 2026-11-20
+
+V8 añade post_vote (PK publicación/cuenta, valor -1/1) y funciones limitadas de
+voto y descubrimiento. No se modifican V1–V7 ni dependencias. Puntuación derivada
+de votos persistidos, negativa permitida; no hay reputación ni ocultación
+automática. Un bloqueo de publicación serializa cambios, retirada y votos
+concurrentes. No hay acceso runtime directo ni lista pública de votantes.
+
+PUT /api/communities/{id}/posts/{postId}/vote establece value ±1; DELETE retira.
+Ambas respuestas devuelven score/myVote. GET /posts conserva la ruta y añade
+query (vacío o hasta 200 caracteres), order (recent/score), beforeScore.
+El cursor score usa puntuación, fecha e ID; reciente usa fecha e ID.
+La búsqueda literal con strpos ignora mayúsculas, distingue acentos y trata
+%/_ como caracteres normales; incluye título/cuerpo visible, nunca comentarios.
+Se combina con tagId antes de limitar la página. Editar conserva created_at.
+Los marcadores de publicaciones borradas se conservan sin texto en el feed
+sin búsqueda; no coinciden al buscar el contenido eliminado. Votos previos de
+cuentas suspendidas/retiradas permanecen, pero esas cuentas no pueden operar.
+
+JavaFX añade controles de voto seleccionado, puntuación, búsqueda con espera de
+350 ms y selector de orden. Desactiva botones durante el envío y aplica el
+estado confirmado por servidor. No alterna a ciegas en la API. Al cambiar de
+búsqueda se invalida la petición anterior y se reinicia el cursor. Un 404 de
+contenido/permiso retira la conversación y recarga comunidades. Retiene hasta
+50 tarjetas; no equivale a virtualización completa. El orden por votos es vivo:
+no se promete instantánea ni ausencia de repeticiones/omisiones al cambiar scores.
+
+Pruebas: 25 integración backend, 3 unitarias backend y 3 cliente sin omisiones.
+Cobertura nueva: mismo voto concurrente, votos opuestos, cambio/retiro repetido,
+autoría, CSRF, acceso ajeno, suspensión con sesión abierta, ocultación/borrado,
+privacidad y RLS; búsqueda literal %/_, mayúsculas, blanco, límite, filtro por
+etiqueta y cursor score. La prueba de carreras no promete orden de llegada de
+intenciones distintas. No se verificó visualmente el nuevo recorrido.
+
+Guía: [PHASE3-QUICKSTART.md](PHASE3-QUICKSTART.md). Las pruebas visuales de fases
+1–3 continúan diferidas por autorización del usuario. Antes de distribución se
+hará un recorrido conjunto de fases 1–4 y se corregirán bloqueantes. Recuperación
+de acceso, identidad del solicitante, auditoría y compatibilidad de versiones
+se concretarán en fases 4–5. No se añadieron nuevas funciones sociales.
+
+Base local: preflight V1–V7 correcto, respaldo privado previo a V8 con catálogo
+pg_restore legible (ruta en .replica-work/phase3-v8-backup.txt). V8 aplicada con
+éxito; se conservaron 14 cuentas y 17 publicaciones, tabla de votos inicialmente
+vacía. No se hizo una nueva restauración del respaldo ni una comprobación HTTP
+del backend local actualizado en este lote; las pruebas de voto fueron contra
+el servidor real de la base desechable. Para usar la UI nueva se requiere
+reiniciar backend y cliente. No hay despliegue remoto ni push.
 
 ## Entrega de fase 2 — 2026-11-18
 
