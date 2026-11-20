@@ -259,6 +259,7 @@ public final class AcademicWindow {
         var spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         var top = new HBox(16, label("Campus", "brand"), label(identity.alias(), "identity"), spacer);
+        var profile=button("Mi perfil","secondary");profile.setOnAction(e->openProfile(api.accountId(),true));top.getChildren().add(profile);
         if (identity.studentId() != null) {
             var academic = button("Biblioteca académica", "secondary");
             academic.setOnAction(event -> {
@@ -463,6 +464,7 @@ public final class AcademicWindow {
         if ("DELETED".equals(post.status())) card.getChildren().add(label("La publicación fue eliminada; las respuestas existentes se conservan.", "muted"));
 
         var actions = new HBox(8);
+        var authorProfile=button("Perfil del autor","secondary");authorProfile.setOnAction(e->openProfile(post.authorAccountId(),post.authorAccountId().equals(sessionApi.accountId())));actions.getChildren().add(authorProfile);
         if("ACTIVE".equals(post.status())) {
             var score=label("Utilidad: "+post.score(),"muted");var own=new javafx.beans.property.SimpleIntegerProperty(post.myVote());
             var up=button(post.myVote()==1?"▲ Seleccionado":"▲ Útil","secondary");var down=button(post.myVote()==-1?"▼ Seleccionado":"▼ Menos útil","secondary");
@@ -566,6 +568,34 @@ public final class AcademicWindow {
         dialog.showAndWait().ifPresent(reason -> work(() -> { sessionApi.report(community.id(), type, id, reason); return true; }, ok -> messageDialog("Reporte enviado al equipo moderador."), err -> { if (!expired(err)) messageDialog(message(err)); }));
     }
 
+    private void openProfile(String accountId,boolean own) {
+        scope.reset();var current=api;accountHeader();var back=button("Mis comunidades","secondary");back.setOnAction(e->home());
+        var status=label("Cargando perfil…","muted");var content=stack(back,label("Perfil","title"),status);
+        var scroll=new ScrollPane(content);scroll.setFitToWidth(true);root.setCenter(scroll);
+        work(()->own?current.editableProfile():current.publicProfile(accountId),profile->{
+            status.setText("Universidad y carrera declaradas; identidad institucional no verificada.");
+            var alias=new TextField(profile.alias());var description=new TextArea(profile.description());description.setWrapText(true);description.setPrefRowCount(3);
+            var university=new TextField(profile.declaredUniversity());var career=new TextField(profile.declaredCareer());
+            if(own){content.getChildren().addAll(label("Alias (2–60 caracteres)","field-label"),alias,label("Descripción (hasta 300)","field-label"),description,
+                label("Universidad declarada (opcional, hasta 120)","field-label"),university,label("Carrera declarada (opcional, hasta 120)","field-label"),career);
+                var save=button("Guardar perfil","primary");save.setOnAction(e->{String a=alias.getText(),d=description.getText(),u=university.getText(),c=career.getText();save.setDisable(true);
+                    work(()->{current.editProfile(a,d,u,c,profile.version());return current.profile();},updated->{identity=new ApiClient.Identity(identity.studentId(),updated.alias(),identity.universityName());openProfile(accountId,true);},error->{save.setDisable(false);if(!expired(error))status.setText(message(error));});});content.getChildren().add(save);
+            }else content.getChildren().addAll(label(profile.alias(),"section-title"),label(profile.description(),"post-body"),label(profile.declaredUniversity()==null?"":profile.declaredUniversity(),"muted"),label(profile.declaredCareer()==null?"":profile.declaredCareer(),"muted"));
+            var list=new VBox(10);var more=button("Más actividad","secondary");content.getChildren().addAll(label("Actividad visible para ti","section-title"),list,more);
+            loadActivity(current,accountId,list,more,null,null);
+        },error->{if(!expired(error))status.setText(message(error));});
+    }
+    private void loadActivity(ApiClient current,String account,VBox list,Button more,String time,String id){
+        more.setDisable(true);work(()->current.activity(account,time,id),page->{
+            if(time==null)list.getChildren().clear();
+            if(page.items().isEmpty()&&time==null)list.getChildren().add(label("No hay actividad visible.","muted"));
+            for(var item:page.items())list.getChildren().add(stack(label(("COMMENT".equals(item.kind())?"Comentario · ":"Publicación · ")+item.title(),"field-label"),label(item.body(),"post-body")));
+            while(list.getChildren().size()>50)list.getChildren().remove(0);
+            more.setDisable(false);more.setVisible(page.nextBeforeTime()!=null);more.setManaged(more.isVisible());more.setText("Más actividad");
+            more.setOnAction(e->loadActivity(current,account,list,more,page.nextBeforeTime(),page.nextBeforeId()));
+        },error->{if(!expired(error)){more.setDisable(false);more.setText("Reintentar actividad");more.setOnAction(e->loadActivity(current,account,list,more,time,id));messageDialog(message(error));}});
+    }
+
     private void openAdministration(ApiClient.Community community) {
         scope.reset();var current=api;accountHeader();
         var back=button("Mis comunidades","secondary");back.setOnAction(e->home());
@@ -661,6 +691,7 @@ public final class AcademicWindow {
                 case 409 -> switch(failure.code()==null?"":failure.code()) {
                     case "last_administrator" -> "Debe quedar al menos un administrador activo. Asigna otro antes de retirar este rol.";
                     case "stale_community" -> "Otro administrador actualizó la comunidad. Vuelve a abrirla para cargar la versión actual.";
+                    case "stale_profile" -> "El perfil cambió en otra ventana. Vuelve a abrir Mi perfil para cargar la versión actual.";
                     case "tag_name_conflict" -> "Ya existe una etiqueta con ese nombre, incluso si está retirada.";
                     case "report_already_open" -> "Ya tienes un reporte pendiente para este contenido.";
                     default -> "La solicitud entra en conflicto con un cambio o envío anterior.";

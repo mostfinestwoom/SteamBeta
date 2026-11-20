@@ -12,6 +12,9 @@ import java.util.*;
 public final class ApiClient {
     public record Identity(String studentId,String alias,String universityName) {}
     public record Profile(String accountId,String alias,String declaredUniversity,String declaredCareer,boolean institutionalIdentityVerified) {}
+    public record PublicProfile(String accountId,String alias,String description,String declaredUniversity,String declaredCareer,boolean institutionalIdentityVerified,Long version){}
+    public record ProfileActivity(String id,String kind,String communityId,String postId,String title,String body,String createdAt){}
+    public record ActivityPage(List<ProfileActivity> items,String nextBeforeTime,String nextBeforeId){}
     public record Subject(String offeringId,String code,String name,String termCode,String sectionCode,
                           long requiredCount,long completedCount,BigDecimal progressPercent) {}
     public record Activity(String activityId,String code,String name,boolean required,boolean completed) {}
@@ -95,6 +98,16 @@ public final class ApiClient {
         return List.of(json.fromJson(request("/api/me/communities",null),Community[].class));
     }
     public Profile profile() throws Exception { return json.fromJson(request("/api/account",null),Profile.class); }
+    public PublicProfile publicProfile(String id)throws Exception{return json.fromJson(request("/api/profiles/"+UUID.fromString(id),null),PublicProfile.class);}
+    public PublicProfile editableProfile()throws Exception{return json.fromJson(request("/api/account/profile",null),PublicProfile.class);}
+    public void editProfile(String alias,String description,String university,String career,long version)throws Exception{
+        request("/api/account/profile",json.toJson(Map.of("alias",alias,"description",description,"declaredUniversity",university,"declaredCareer",career,"version",version)),"application/json","PUT");
+    }
+    public ActivityPage activity(String id,String time,String beforeId)throws Exception{
+        String path="/api/profiles/"+UUID.fromString(id)+"/activity?limit=10";
+        if(time!=null)path+="&beforeTime="+encode(time)+"&beforeId="+UUID.fromString(beforeId);
+        return json.fromJson(request(path,null),ActivityPage.class);
+    }
     public PostPage posts(String communityId,String beforeTime,String beforeId) throws Exception {
         return posts(communityId,beforeTime,beforeId,null);
     }
