@@ -634,7 +634,7 @@ class PersistenceIT {
         assertEquals(1, posts.size());
         assertEquals("A question shared with the pilot.", posts.get(0).get("body").asText());
         assertEquals("First pilot member", posts.get(0).get("authorAlias").asText());
-        assertEquals(9, posts.get(0).size());
+        assertEquals(11, posts.get(0).size());
         assertFalse(read.body().contains("password"));
         assertFalse(read.body().contains(first.login()));
         assertFalse(read.body().contains("studentId"));
@@ -935,6 +935,64 @@ class PersistenceIT {
         try(var c=login("fixture_runtime")) {
             scalar(c,"select replica.set_community_member(?,?,?,null,'MEMBER','ACTIVE')",actor,community,actor);return "OK";
         } catch(SQLException failure){return failure.getSQLState();}
+    }
+
+    @Test void votesAreIdempotentConcurrentPrivateAndRespectVisibilityAndMembership() throws Exception {
+        var author=communityAccount("Vote author");var voter=communityAccount("Voter");var second=communityAccount("Second voter");var outsider=communityAccount("Outside voter");
+        UUID c=community();join(c,author,"ADMIN");join(c,voter,"MEMBER");join(c,second,"MEMBER");
+        var json=bean(tools.jackson.databind.ObjectMapper.class);String root="/api/communities/"+c;
+        var created=author.browser().jsonPost(root+"/posts",postPayload(UUID.randomUUID(),"Useful question","Body"),true);
+        UUID id=UUID.fromString(json.readTree(created.body()).get("id").asText());String path=root+"/posts/"+id+"/vote";
+        assertEquals(403,voter.browser().jsonMethod("PUT",path,"{\"value\":1}",false).statusCode());
+        assertEquals(404,author.browser().jsonMethod("PUT",path,"{\"value\":1}",true).statusCode());
+        assertEquals(404,outsider.browser().jsonMethod("PUT",path,"{\"value\":1}",true).statusCode());
+        var replies=simultaneous(()->voter.browser().jsonMethod("PUT",path,"{\"value\":1}",true),()->voter.browser().jsonMethod("PUT",path,"{\"value\":1}",true));
+        for(var reply:replies)assertEquals(200,reply.statusCode());
+        assertEquals(1,count("select count(*) from replica.post_vote where post_id=?",id));
+        var opposite=simultaneous(()->voter.browser().jsonMethod("PUT",path,"{\"value\":1}",true),()->voter.browser().jsonMethod("PUT",path,"{\"value\":-1}",true));
+        for(var reply:opposite)assertEquals(200,reply.statusCode());
+        assertEquals(1,count("select count(*) from replica.post_vote where post_id=?",id));
+        var changed=json.readTree(voter.browser().jsonMethod("PUT",path,"{\"value\":-1}",true).body());assertEquals(-1,changed.get("score").asInt());assertEquals(-1,changed.get("myVote").asInt());
+        assertEquals(200,second.browser().jsonMethod("PUT",path,"{\"value\":1}",true).statusCode());
+        var removed=json.readTree(voter.browser().jsonMethod("DELETE",path,null,true).body());assertEquals(1,removed.get("score").asInt());assertEquals(0,removed.get("myVote").asInt());
+        assertEquals(200,voter.browser().jsonMethod("DELETE",path,null,true).statusCode());
+        assertEquals(400,voter.browser().jsonMethod("PUT",path,"{\"value\":0}",true).statusCode());
+        assertEquals(400,voter.browser().jsonMethod("PUT",path,"{\"value\":2}",true).statusCode());
+        try(var db=admin()){execute(db,"update replica.community_membership set state='SUSPENDED' where community_id=? and account_id=?",c,second.id());}
+        assertEquals(404,second.browser().jsonMethod("DELETE",path,null,true).statusCode());
+        assertEquals(1,count("select count(*) from replica.post_vote where post_id=?",id));
+        var page=json.readTree(author.browser().get(root+"/posts").body()).get("posts").get(0);assertEquals(1,page.get("score").asInt());assertEquals(0,page.get("myVote").asInt());
+        assertFalse(page.toString().contains(second.login()));assertFalse(page.toString().contains(second.id().toString()));
+        assertEquals(204,author.browser().jsonPost(root+"/moderation/hide",json.writeValueAsString(Map.of("targetType","POST","targetId",id,"reason","Hide vote test")),true).statusCode());
+        assertEquals(404,voter.browser().jsonMethod("PUT",path,"{\"value\":1}",true).statusCode());
+        assertEquals(404,voter.browser().jsonMethod("DELETE",path,null,true).statusCode());
+        assertTrue(json.readTree(author.browser().get(root+"/posts?query=Useful").body()).get("posts").isEmpty());
+        try(var db=login("fixture_runtime")){assertEquals("42501",assertThrows(SQLException.class,()->scalar(db,"select count(*) from replica.post_vote")).getSQLState());}
+    }
+
+    @Test void literalSearchRankingAndScoreCursorAreScopedAndCombinedWithTags() throws Exception {
+        var author=communityAccount("Search author");var voter=communityAccount("Search voter");UUID c=community();join(c,author,"ADMIN");join(c,voter,"MEMBER");
+        var json=bean(tools.jackson.databind.ObjectMapper.class);String root="/api/communities/"+c;
+        String tag=json.readTree(author.browser().jsonMethod("PUT",root+"/tags","{\"name\":\"Search\",\"active\":true}",true).body()).asText();
+        String id=null;
+        for(int i=0;i<3;i++){
+            var payload=Map.of("requestKey",UUID.randomUUID(),"title","LITERAL %_ question "+i,"body","Search body","tagIds",List.of(tag));
+            var response=author.browser().jsonPost(root+"/posts",json.writeValueAsString(payload),true);assertEquals(201,response.statusCode());id=json.readTree(response.body()).get("id").asText();
+        }
+        assertEquals(201,author.browser().jsonPost(root+"/posts",postPayload(UUID.randomUUID(),"Literal other","Not the percent underscore"),true).statusCode());
+        assertEquals(200,voter.browser().jsonMethod("PUT",root+"/posts/"+id+"/vote","{\"value\":1}",true).statusCode());
+        var search=json.readTree(voter.browser().get(root+"/posts?query=%25_&tagId="+tag+"&order=score&limit=2").body());assertEquals(2,search.get("posts").size());
+        assertEquals(id,search.get("posts").get(0).get("id").asText());assertEquals(1,search.get("posts").get(0).get("myVote").asInt());
+        String cursor="&beforeScore="+search.get("nextBeforeScore").asLong()+"&beforeTime="+java.net.URLEncoder.encode(search.get("nextBeforeTime").asText(),java.nio.charset.StandardCharsets.UTF_8)+"&beforeId="+search.get("nextBeforeId").asText();
+        var next=json.readTree(voter.browser().get(root+"/posts?query=%25_&tagId="+tag+"&order=score&limit=2"+cursor).body());assertEquals(1,next.get("posts").size());
+        assertEquals(4,json.readTree(voter.browser().get(root+"/posts?query=literal").body()).get("posts").size());
+        assertEquals(4,json.readTree(voter.browser().get(root+"/posts?query=%20%20").body()).get("posts").size());
+        assertEquals(400,voter.browser().get(root+"/posts?query="+"x".repeat(201)).statusCode());
+        assertEquals(400,voter.browser().get(root+"/posts?order=unknown").statusCode());
+        assertEquals(400,voter.browser().get(root+"/posts?order=score&beforeId="+id+"&beforeTime=2026-01-01T00:00:00Z").statusCode());
+        assertEquals(204,author.browser().jsonMethod("DELETE",root+"/posts/"+id,null,true).statusCode());
+        assertEquals(404,voter.browser().jsonMethod("PUT",root+"/posts/"+id+"/vote","{\"value\":-1}",true).statusCode());
+        assertEquals(2,json.readTree(voter.browser().get(root+"/posts?query=%25_").body()).get("posts").size());
     }
 
     @Test void runtimeCannotWriteOrInvokeAcademicFunctions() throws Exception {

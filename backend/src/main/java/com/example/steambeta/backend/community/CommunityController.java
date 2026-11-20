@@ -24,9 +24,19 @@ public class CommunityController {
                                       @RequestParam(required = false) Instant beforeTime,
                                       @RequestParam(required = false) UUID beforeId,
                                       @RequestParam(required = false) UUID tagId,
+                                      @RequestParam(defaultValue = "") String query,
+                                      @RequestParam(defaultValue = "recent") String order,
+                                      @RequestParam(required = false) Long beforeScore,
                                       @RequestParam(defaultValue = "20") int limit) {
-        return community.posts(communityId, beforeTime, beforeId, limit,tagId);
+        return community.posts(communityId, beforeTime, beforeId, limit,tagId,query,order,beforeScore);
     }
+    @PutMapping("/api/communities/{communityId}/posts/{postId}/vote")
+    public CommunityService.VoteResult vote(@PathVariable UUID communityId,@PathVariable UUID postId,@RequestBody CommunityService.Vote vote){
+        if(vote==null||vote.value()==null||vote.value()==0)throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST);
+        return community.vote(communityId,postId,vote.value());
+    }
+    @DeleteMapping("/api/communities/{communityId}/posts/{postId}/vote")
+    public CommunityService.VoteResult unvote(@PathVariable UUID communityId,@PathVariable UUID postId){return community.vote(communityId,postId,0);}
 
     @PostMapping("/api/communities/{communityId}/posts")
     @ResponseStatus(HttpStatus.CREATED)

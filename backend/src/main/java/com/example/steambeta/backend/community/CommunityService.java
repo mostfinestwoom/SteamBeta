@@ -17,8 +17,10 @@ import org.springframework.web.server.ResponseStatusException;
 public class CommunityService {
     public record Community(UUID id, String slug, String name, String description, String rules, String role) {}
     public record Post(UUID id, UUID communityId, UUID authorAccountId, String authorAlias, String title,
-                       String body, Instant createdAt, String status, long commentCount) {}
-    public record Page(List<Post> posts, Instant nextBeforeTime, UUID nextBeforeId) {}
+                       String body, Instant createdAt, String status, long commentCount,long score,int myVote) {}
+    public record Page(List<Post> posts, Instant nextBeforeTime, UUID nextBeforeId,Long nextBeforeScore) {}
+    public record Vote(Integer value) {}
+    public record VoteResult(long score,int myVote) {}
     public record Draft(UUID requestKey, String title, String body, List<UUID> tagIds) {}
     public record Comment(UUID id, UUID postId, UUID authorAccountId, String authorAlias, String body,
                           String status, Instant createdAt, Instant updatedAt) {}
@@ -43,17 +45,22 @@ public class CommunityService {
     }
 
     @Transactional
-    public Page posts(UUID communityId, Instant beforeTime, UUID beforeId, int limit, UUID tagId) {
+    public Page posts(UUID communityId, Instant beforeTime, UUID beforeId, int limit, UUID tagId,String query,String order,Long beforeScore) {
         if (limit < 1 || limit > 50 || (beforeTime == null) != (beforeId == null)) throw bad();
-        var rows = jdbc.query("select * from replica.community_posts_filtered(?, ?, ?, ?, ?, ?)", (rs, row) -> new Post(
+        String search=query==null?"":query.strip();if(search.codePointCount(0,search.length())>200)throw bad();
+        var rows = jdbc.query("select * from replica.discover_posts(?, ?, ?, ?, ?, ?, ?, ?, ?)", (rs, row) -> new Post(
                         rs.getObject("id", UUID.class), rs.getObject("community_id", UUID.class),
                         rs.getObject("author_account_id", UUID.class), rs.getString("author_alias"), rs.getString("title"),
-                        rs.getString("body"), rs.getTimestamp("created_at").toInstant(), rs.getString("status"), rs.getLong("comment_count")),
-                accounts.current().accountId(), communityId, beforeTime == null ? null : Timestamp.from(beforeTime), beforeId, limit + 1,tagId);
-        if (rows.size() <= limit) return new Page(rows, null, null);
+                        rs.getString("body"), rs.getTimestamp("created_at").toInstant(), rs.getString("status"), rs.getLong("comment_count"),rs.getLong("score"),rs.getInt("my_vote")),
+                accounts.current().accountId(), communityId, beforeTime == null ? null : Timestamp.from(beforeTime), beforeId, limit + 1,tagId,search,order,beforeScore);
+        if (rows.size() <= limit) return new Page(rows, null, null,null);
         var visible = List.copyOf(rows.subList(0, limit));
         var last = visible.getLast();
-        return new Page(visible, last.createdAt(), last.id());
+        return new Page(visible, last.createdAt(), last.id(),"score".equals(order)?last.score():null);
+    }
+    @Transactional public VoteResult vote(UUID community,UUID post,Integer value){
+        if(value==null||value < -1||value>1)throw bad();
+        return jdbc.queryForObject("select * from replica.set_post_vote(?,?,?,?)",(rs,row)->new VoteResult(rs.getLong("score"),rs.getInt("my_vote")),accounts.current().accountId(),community,post,value);
     }
 
     @Transactional
@@ -146,7 +153,7 @@ public class CommunityService {
     private static Post post(ResultSet rs) throws SQLException {
         return new Post(rs.getObject("id", UUID.class), rs.getObject("community_id", UUID.class),
                 rs.getObject("author_account_id", UUID.class), rs.getString("author_alias"), rs.getString("title"),
-                rs.getString("body"), rs.getTimestamp("created_at").toInstant(), "ACTIVE", 0);
+                rs.getString("body"), rs.getTimestamp("created_at").toInstant(), "ACTIVE", 0,0,0);
     }
     private static Comment comment(ResultSet rs, int row) throws SQLException {
         return new Comment(rs.getObject("id", UUID.class), rs.getObject("post_id", UUID.class),
