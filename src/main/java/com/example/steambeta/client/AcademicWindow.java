@@ -23,6 +23,7 @@ public final class AcademicWindow {
     private ApiClient api;
     private ApiClient.Identity identity;
     private boolean closing;
+    private String discoveryCommunity,searchQuery="",sortOrder="recent";
     private ListView<ApiClient.Subject> subjects;
     private VBox detail;
     private Label libraryStatus;
@@ -44,6 +45,7 @@ public final class AcademicWindow {
         access(message, "");
     }
     private void access(String message, String presetLogin) {
+        discoveryCommunity=null;searchQuery="";sortOrder="recent";
         scope.reset();api=null;identity=null;
         if(subjects!=null){subjects.getItems().clear();subjects.getSelectionModel().clearSelection();}
         if(detail!=null)detail.getChildren().clear();
@@ -144,6 +146,9 @@ public final class AcademicWindow {
         },error->{if(!scope.current(epoch,request))return;if(expired(error))return;detail.getChildren().setAll(label("No se pudo cargar esta materia. Selecciona otra o actualiza la biblioteca.","error"));});
     }
     private boolean expired(Throwable error) {
+        if(error instanceof ApiClient.Failure failure && failure.status()==404 && api!=null){
+            home();messageDialog("El contenido o espacio ya no está disponible. Se han retirado los datos de la conversación.");return true;
+        }
         if(error instanceof ApiClient.Failure failure && failure.status()==401){var old=api;access("La sesión venció. Vuelve a entrar.");if(old!=null)old.clear();return true;}
         // An expired session rejects a mutating request at the CSRF filter (403)
         // before authentication can return 401. Probe identity off the FX thread.
@@ -315,6 +320,7 @@ public final class AcademicWindow {
         openCommunity(community,notification,null);
     }
     private void openCommunity(ApiClient.Community community, String notification,String tagId) {
+        if(!community.id().equals(discoveryCommunity)){discoveryCommunity=community.id();searchQuery="";sortOrder="recent";}
         long epoch = scope.reset();
         var current = api;
         accountHeader();
@@ -329,6 +335,14 @@ public final class AcademicWindow {
         var more = button("Más antiguas", "secondary");
         more.setId("olderPosts");
         var heading = new HBox(12, back, refreshPosts);
+        var search=new TextField(searchQuery);search.setPromptText("Buscar título o contenido (máximo 200 caracteres)");
+        var order=new ComboBox<String>();order.getItems().addAll("Recientes","Puntuación");order.setValue("score".equals(sortOrder)?"Puntuación":"Recientes");
+        var delay=new javafx.animation.PauseTransition(javafx.util.Duration.millis(350));
+        delay.setOnFinished(e->{if(!scope.current(epoch))return;searchQuery=search.getText().strip();
+            if(searchQuery.codePointCount(0,searchQuery.length())>200){status.setText("La búsqueda admite hasta 200 caracteres.");return;}
+            feed.getChildren().clear();loadPosts(community,feed,more,status,null,null,epoch,tagId,null);});
+        search.textProperty().addListener((o,old,value)->{scope.select();more.setDisable(true);searchQuery=value.strip();delay.playFromStart();});
+        order.setOnAction(e->{sortOrder="Puntuación".equals(order.getValue())?"score":"recent";feed.getChildren().clear();loadPosts(community,feed,more,status,null,null,epoch,tagId,null);});
         if("ADMIN".equals(community.role())) {
             var admin=button("Administrar comunidad","secondary");
             admin.setOnAction(e->openAdministration(community));heading.getChildren().add(admin);
@@ -351,6 +365,7 @@ public final class AcademicWindow {
         }
         var content = stack(heading, label(community.name(), "title"),
                 label(community.rules(), "muted"), status, feed, more);
+        content.getChildren().add(3,new HBox(10,search,order));
         var academicContext=label("","muted");academicContext.setManaged(false);
         content.getChildren().add(2,academicContext);
         work(()->current.context(community.id()),context->{if(context!=null){academicContext.setText(context.subjectName()+" · "+context.termCode()+" · "+context.sectionCode());academicContext.setManaged(true);}},error->{if(!expired(error))status.setText(message(error));});
@@ -402,37 +417,39 @@ public final class AcademicWindow {
             });
         });
         if(tagId!=null)publishStatus.setText("La publicación llevará la etiqueta seleccionada.");
-        loadPosts(community, feed, more, status, null, null, epoch,tagId);
+        loadPosts(community, feed, more, status, null, null, epoch,tagId,null);
     }
 
     private void loadPosts(ApiClient.Community community, VBox feed, Button more, Label status,
-                           String beforeTime, String beforeId, long epoch,String tagId) {
+                           String beforeTime, String beforeId, long epoch,String tagId,Long beforeScore) {
         var current = api;
+        long request=scope.select();String query=searchQuery,ordering=sortOrder;
         more.setDisable(true);
-        work(() -> current.posts(community.id(), beforeTime, beforeId,tagId), page -> {
-            if (!scope.current(epoch)) return;
+        work(() -> current.posts(community.id(), beforeTime, beforeId,tagId,query,ordering,beforeScore), page -> {
+            if (!scope.current(epoch,request)) return;
             if (beforeTime == null) feed.getChildren().clear();
             if (page.posts().isEmpty() && beforeTime == null) {
                 status.setText("Aún no hay publicaciones. Puedes compartir la primera duda.");
             } else {
-                status.setText("Publicaciones de más recientes a más antiguas.");
+                status.setText("score".equals(ordering)?"Orden por puntuación actual; los votos pueden mover publicaciones entre páginas.":"Publicaciones de más recientes a más antiguas.");
             }
             var dateFormat = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.systemDefault());
             for (var post : page.posts()) feed.getChildren().add(postCard(community, post, epoch, dateFormat));
+            while(feed.getChildren().size()>50)feed.getChildren().remove(0);
             more.setDisable(false);
             more.setVisible(page.nextBeforeTime() != null);
             more.setManaged(more.isVisible());
             more.setText("Más antiguas");
             more.setOnAction(event -> loadPosts(community, feed, more, status,
-                    page.nextBeforeTime(), page.nextBeforeId(), epoch,tagId));
+                    page.nextBeforeTime(), page.nextBeforeId(), epoch,tagId,page.nextBeforeScore()));
         }, error -> {
-            if (!scope.current(epoch) || expired(error)) return;
+            if (!scope.current(epoch,request) || expired(error)) return;
             status.setText(message(error));
             more.setText("Reintentar carga");
             more.setDisable(false);
             more.setVisible(true);
             more.setManaged(true);
-            more.setOnAction(event -> loadPosts(community, feed, more, status, beforeTime, beforeId, epoch,tagId));
+            more.setOnAction(event -> loadPosts(community, feed, more, status, beforeTime, beforeId, epoch,tagId,beforeScore));
         });
     }
 
@@ -446,6 +463,17 @@ public final class AcademicWindow {
         if ("DELETED".equals(post.status())) card.getChildren().add(label("La publicación fue eliminada; las respuestas existentes se conservan.", "muted"));
 
         var actions = new HBox(8);
+        if("ACTIVE".equals(post.status())) {
+            var score=label("Utilidad: "+post.score(),"muted");var own=new javafx.beans.property.SimpleIntegerProperty(post.myVote());
+            var up=button(post.myVote()==1?"▲ Seleccionado":"▲ Útil","secondary");var down=button(post.myVote()==-1?"▼ Seleccionado":"▼ Menos útil","secondary");
+            boolean self=post.authorAccountId().equals(sessionApi.accountId());up.setDisable(self);down.setDisable(self);
+            java.util.function.IntConsumer send=value->{up.setDisable(true);down.setDisable(true);
+                work(()->sessionApi.vote(community.id(),post.id(),value),result->{own.set(result.myVote());score.setText("Utilidad: "+result.score());
+                    up.setText(own.get()==1?"▲ Seleccionado":"▲ Útil");down.setText(own.get()==-1?"▼ Seleccionado":"▼ Menos útil");up.setDisable(false);down.setDisable(false);
+                },error->{if(!expired(error)){up.setDisable(false);down.setDisable(false);messageDialog(message(error));}});};
+            up.setOnAction(e->send.accept(own.get()==1?0:1));down.setOnAction(e->send.accept(own.get()==-1?0:-1));
+            actions.getChildren().addAll(up,score,down);
+        }
         if (post.authorAccountId().equals(sessionApi.accountId()) && "ACTIVE".equals(post.status())) {
             var tag=button("Etiquetar","secondary");
             tag.setOnAction(e->work(()->sessionApi.tags(community.id()),tags->{

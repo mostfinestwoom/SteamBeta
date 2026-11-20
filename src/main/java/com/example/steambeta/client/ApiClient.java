@@ -23,8 +23,9 @@ public final class ApiClient {
     public record Administration(Settings community,List<Member> members,List<Tag> tags,String offeringId) {}
     public record AcademicContext(String subjectId,String subjectName,String offeringId,String termCode,String sectionCode) {}
     public record Post(String id,String communityId,String authorAccountId,String authorAlias,
-                       String title,String body,String createdAt,String status,long commentCount) {}
-    public record PostPage(List<Post> posts,String nextBeforeTime,String nextBeforeId) {}
+                       String title,String body,String createdAt,String status,long commentCount,long score,int myVote) {}
+    public record PostPage(List<Post> posts,String nextBeforeTime,String nextBeforeId,Long nextBeforeScore) {}
+    public record VoteResult(long score,int myVote) {}
     public record Comment(String id,String postId,String authorAccountId,String authorAlias,String body,String status,String createdAt,String updatedAt) {}
     public record Report(String id,String postId,String commentId,String reason,String reporterAlias,String createdAt,String contentAuthorAlias,String content,String contentStatus) {}
     private record Csrf(String headerName,String token) {}
@@ -98,12 +99,21 @@ public final class ApiClient {
         return posts(communityId,beforeTime,beforeId,null);
     }
     public PostPage posts(String communityId,String beforeTime,String beforeId,String tagId) throws Exception {
+        return posts(communityId,beforeTime,beforeId,tagId,"","recent",null);
+    }
+    public PostPage posts(String communityId,String beforeTime,String beforeId,String tagId,String query,String order,Long beforeScore) throws Exception {
         String path="/api/communities/"+UUID.fromString(communityId)+"/posts?limit=10";
         if(tagId!=null)path+="&tagId="+UUID.fromString(tagId);
+        path+="&query="+encode(query)+"&order="+encode(order);
+        if(beforeScore!=null)path+="&beforeScore="+beforeScore;
         if(beforeTime!=null && beforeId!=null) {
             path+="&beforeTime="+encode(beforeTime)+"&beforeId="+UUID.fromString(beforeId);
         }
         return json.fromJson(request(path,null),PostPage.class);
+    }
+    public VoteResult vote(String community,String post,int value)throws Exception {
+        return json.fromJson(request("/api/communities/"+UUID.fromString(community)+"/posts/"+UUID.fromString(post)+"/vote",
+                value==0?null:json.toJson(Map.of("value",value)),"application/json",value==0?"DELETE":"PUT"),VoteResult.class);
     }
     public Post createPost(String communityId,UUID requestKey,String title,String body) throws Exception {
         return createPost(communityId,requestKey,title,body,null);
