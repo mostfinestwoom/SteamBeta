@@ -7,7 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(assignableTypes = {CommunityController.class, CommunityAdminController.class})
+@RestControllerAdvice(assignableTypes = {CommunityController.class, CommunityAdminController.class,ProfileController.class})
 public class CommunityErrors {
     @ExceptionHandler(DataAccessException.class)
     public ResponseEntity<Map<String, String>> databaseError(DataAccessException failure) {
@@ -18,7 +18,7 @@ public class CommunityErrors {
             case "P1409" -> {
                 String detail=failure.getMostSpecificCause().getMessage();
                 String code="request_conflict";
-                for(String allowed:java.util.List.of("last_administrator","stale_community","tag_name_conflict","post_request_conflict","report_already_open"))
+                for(String allowed:java.util.List.of("last_administrator","stale_profile","stale_community","tag_name_conflict","post_request_conflict","report_already_open"))
                     if(detail!=null&&detail.contains(allowed)){code=allowed;break;}
                 yield ResponseEntity.status(409).body(Map.of("error",code));
             }

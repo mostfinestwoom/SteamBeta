@@ -995,6 +995,49 @@ class PersistenceIT {
         assertEquals(2,json.readTree(voter.browser().get(root+"/posts?query=%25_").body()).get("posts").size());
     }
 
+    @Test void editableProfilesAreVersionedPrivateAndCannotAssignIdentity() throws Exception {
+        var first=communityAccount("Profile owner");var peer=communityAccount("Profile peer");var outside=communityAccount("Outside profile");UUID c=community();join(c,first,"MEMBER");join(c,peer,"MEMBER");
+        var json=bean(tools.jackson.databind.ObjectMapper.class);String own="/api/account/profile",publicPath="/api/profiles/"+first.id();
+        assertEquals(401,new Browser().get(own).statusCode());assertEquals(404,outside.browser().get(publicPath).statusCode());
+        var before=json.readTree(first.browser().get(own).body());assertEquals(0,before.get("version").asLong());
+        var payload=new HashMap<String,Object>();payload.put("alias","Updated alias");payload.put("description","Brief profile");payload.put("declaredUniversity","Declared campus");payload.put("declaredCareer","Systems");payload.put("version",0);
+        payload.put("accountId",peer.id());payload.put("studentId",upgradedStudent);payload.put("institutionalIdentityVerified",true);payload.put("role","ADMIN");String body=json.writeValueAsString(payload);
+        assertEquals(403,first.browser().jsonMethod("PUT",own,body,false).statusCode());
+        var replies=simultaneous(()->first.browser().jsonMethod("PUT",own,body,true),()->first.browser().jsonMethod("PUT",own,body,true));
+        assertEquals(Set.of(200,409),new HashSet<>(replies.stream().map(r->r.statusCode()).toList()));
+        var profile=json.readTree(peer.browser().get(publicPath).body());assertEquals(6,profile.size());assertFalse(profile.get("institutionalIdentityVerified").asBoolean());assertEquals("Updated alias",profile.get("alias").asText());
+        assertFalse(profile.toString().contains(first.login()));assertFalse(profile.has("version"));assertFalse(profile.has("studentId"));assertFalse(profile.has("password"));
+        assertEquals("Profile peer",json.readTree(peer.browser().get(own).body()).get("alias").asText());
+        assertEquals("Updated alias",json.readTree(first.browser().get("/api/account").body()).get("alias").asText());
+        payload.put("version",1);payload.put("description","x".repeat(301));assertEquals(400,first.browser().jsonMethod("PUT",own,json.writeValueAsString(payload),true).statusCode());
+        payload.put("description","");payload.put("alias","x");assertEquals(400,first.browser().jsonMethod("PUT",own,json.writeValueAsString(payload),true).statusCode());
+        assertEquals(1,json.readTree(first.browser().get(own).body()).get("version").asLong());
+        try(var db=admin()){execute(db,"update replica.community_membership set state='SUSPENDED' where community_id=? and account_id=?",c,peer.id());}
+        assertEquals(404,peer.browser().get(publicPath).statusCode());
+    }
+
+    @Test void activityIsFilteredBeforePaginationAndExcludesHiddenDeletedAndForeignContent() throws Exception {
+        var author=communityAccount("Activity author");var viewer=communityAccount("Activity viewer");UUID common=community(),privateGroup=community();
+        join(common,author,"ADMIN");join(privateGroup,author,"ADMIN");join(common,viewer,"MEMBER");var json=bean(tools.jackson.databind.ObjectMapper.class);
+        String root="/api/communities/"+common;String first=null;
+        for(int i=0;i<3;i++){var r=author.browser().jsonPost(root+"/posts",postPayload(UUID.randomUUID(),"Visible activity "+i,"Visible body"),true);assertEquals(201,r.statusCode());first=json.readTree(r.body()).get("id").asText();}
+        assertEquals(201,author.browser().jsonPost(root+"/posts/"+first+"/comments","{\"body\":\"Visible comment\"}",true).statusCode());
+        for(int i=0;i<4;i++)assertEquals(201,author.browser().jsonPost("/api/communities/"+privateGroup+"/posts",postPayload(UUID.randomUUID(),"Private activity","Secret"),true).statusCode());
+        var hidden=author.browser().jsonPost(root+"/posts",postPayload(UUID.randomUUID(),"Hidden activity","Hidden text"),true);String hiddenId=json.readTree(hidden.body()).get("id").asText();
+        assertEquals(201,author.browser().jsonPost(root+"/posts/"+hiddenId+"/comments","{\"body\":\"Hidden parent comment\"}",true).statusCode());
+        assertEquals(204,author.browser().jsonPost(root+"/moderation/hide",json.writeValueAsString(Map.of("targetType","POST","targetId",hiddenId,"reason","Hide activity")),true).statusCode());
+        var deleted=author.browser().jsonPost(root+"/posts",postPayload(UUID.randomUUID(),"Deleted activity","Deleted text"),true);String deletedId=json.readTree(deleted.body()).get("id").asText();
+        assertEquals(204,author.browser().jsonMethod("DELETE",root+"/posts/"+deletedId,null,true).statusCode());
+        String path="/api/profiles/"+author.id()+"/activity";
+        var page=json.readTree(viewer.browser().get(path+"?limit=2").body());assertEquals(2,page.get("items").size());
+        String cursor="?limit=2&beforeTime="+java.net.URLEncoder.encode(page.get("nextBeforeTime").asText(),java.nio.charset.StandardCharsets.UTF_8)+"&beforeId="+page.get("nextBeforeId").asText();
+        var next=json.readTree(viewer.browser().get(path+cursor).body());assertEquals(2,next.get("items").size());assertTrue(next.get("nextBeforeId").isNull());
+        String combined=page.toString()+next;assertFalse(combined.contains("Private"));assertFalse(combined.contains("Hidden"));assertFalse(combined.contains("Deleted"));assertTrue(combined.contains("COMMENT"));
+        assertEquals(400,viewer.browser().get(path+"?limit=51").statusCode());
+        try(var db=admin()){execute(db,"update replica.community_membership set state='REMOVED' where community_id=? and account_id=?",common,viewer.id());}
+        assertEquals(404,viewer.browser().get(path).statusCode());
+    }
+
     @Test void runtimeCannotWriteOrInvokeAcademicFunctions() throws Exception {
         var f=fixture();
         try(var c=login("fixture_runtime")) {
