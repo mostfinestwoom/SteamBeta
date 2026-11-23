@@ -10,7 +10,7 @@ evidencia de aceptación. El alcance futuro incluye votos autorizados en fase 3.
 | 2 Organización | API y JavaFX de administración, membresías, roles, etiquetas/filtros y vínculo local opcional implementados | Aceptación visual de administración; controles API comprobados en base desechable |
 | 3 Descubrimiento | Votos idempotentes, búsqueda literal, combinación de etiquetas, orden reciente/puntuación y JavaFX implementados | Aceptación visual diferida y prueba de volumen |
 | 4A Perfiles | Perfil editable/versionado, perfil público mínimo y actividad filtrada/paginada implementados | Aceptación visual diferida |
-| 4B Moderación operativa | Suspensiones V7 y reportes/auditoría existentes se reutilizan | Reportes paginados, operación de suspensiones, conservación y acceso |
+| 4B Moderación operativa | Cola paginada V10, resolución concurrente/idempotente, suspensiones V7 y conservación documentadas;32 integración backend y13 UI aprobadas | Aceptación visual nativa, política definitiva, actualización local y locale pendientes |
 | 4C Rendimiento e integridad UI | Red asíncrona y guard de sesión existentes | Feed virtualizado, detalle separado, comentarios paginados/idempotentes, versiones de contenido y borradores por cuenta |
 | 5 Distribución | Maven, scripts Windows, DPAPI y propuesta remota documentados | Instalador Windows, recuperación de acceso, límites, restauración actual, HTTPS privado y prueba en otra computadora |
 
@@ -19,6 +19,17 @@ No se declara aprobación visual de casos aún no observados. Este lote implemen
 fase 2 y ahora fase 3; fases 4–5 se entregarán separadamente.
 
 ## Aceptación y división de fase 4
+
+### Fase 4B implementada y comprobada automáticamente — 2026-11-23
+
+La entrega de regresión UI-REGRESSION.md fue aceptada por el usuario con sus
+límites. Se implementó únicamente moderación operativa: paginación de reportes,
+resolución concurrente/idempotente y documentación de acceso/conservación.
+V7 ya contiene estados y serialización de administración; no se reconstruyen.
+Guía y política propuesta: PHASE4B-QUICKSTART.md. No se ejecutan purgas ni se
+aplica V10 a la base local en esta tarea. Comprobar el locale de steam_academico
+para búsqueda Unicode queda pendiente, sin modificar su configuración.
+La aceptación visual nativa permanece separada de las pruebas automáticas. Resultado final:32 integración backend,13 UI,3 unitarias backend y3 cliente aprobadas, sin fallos/errores/omisiones. Prueba dirigida nueva UI aprobada; procesos y datos temporales propios limpiados. Evidencia y límites en PHASE4B-QUICKSTART.md. No se inicia 4C.
 
 ### Regresión automatizada del cliente (2026-11-23)
 
@@ -42,6 +53,8 @@ procesos propios y la eliminación de los datos temporales. El resultado acredit
 comportamiento headless de fases 1–4A, no aceptación visual nativa. El primer
 clúster con locale C falló en Á/á; el final usa builtin C.UTF-8. El locale de la
 base local no fue modificado ni verificado por esta suite.
+
+### Registro histórico de la entrega 4A
 
 El usuario acepta fase 3 como implementada, manteniendo aceptación visual y
 volumen pendientes. Antes de 4A se inició backend local actualizado con V8 sin

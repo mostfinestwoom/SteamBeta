@@ -1,7 +1,13 @@
 # Regresión automatizada JavaFX — fases 1–4A
 
 Esta suite acredita interacciones y comportamiento del cliente, no aceptación
-visual de diseño, legibilidad, DPI nativo ni instalador Windows. No implementa 4B.
+visual de diseño, legibilidad, DPI nativo ni instalador Windows.
+
+La matriz y cifras de doce pruebas de este documento corresponden a la entrega
+1–4A aceptada por el usuario. La ampliación de moderación 4B añade
+`ca_reportStatesPaginationConflictAndRetry`; sus resultados nuevos y contratos
+se registran en PHASE4B-QUICKSTART.md. El perfil ui-it incluye ese escenario;
+la tabla histórica siguiente conserva la evidencia de la entrega aceptada.
 
 ## Configuración y requisitos
 
