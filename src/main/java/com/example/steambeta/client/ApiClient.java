@@ -101,7 +101,7 @@ public final class ApiClient {
     public PublicProfile publicProfile(String id)throws Exception{return json.fromJson(request("/api/profiles/"+UUID.fromString(id),null),PublicProfile.class);}
     public PublicProfile editableProfile()throws Exception{return json.fromJson(request("/api/account/profile",null),PublicProfile.class);}
     public void editProfile(String alias,String description,String university,String career,long version)throws Exception{
-        request("/api/account/profile",json.toJson(Map.of("alias",alias,"description",description,"declaredUniversity",university,"declaredCareer",career,"version",version)),"application/json","PUT");
+        request("/api/account/profile",json.toJson(Map.of("alias",alias,"description",description,"declaredUniversity",university==null?"":university,"declaredCareer",career==null?"":career,"version",version)),"application/json","PUT");
     }
     public ActivityPage activity(String id,String time,String beforeId)throws Exception{
         String path="/api/profiles/"+UUID.fromString(id)+"/activity?limit=10";
