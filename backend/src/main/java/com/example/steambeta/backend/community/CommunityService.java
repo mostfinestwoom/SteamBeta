@@ -28,7 +28,8 @@ public class CommunityService {
     public record PostEdit(String title, String body) {}
     public record ReportDraft(String targetType, UUID targetId, String reason) {}
     public record Report(UUID id, UUID postId, UUID commentId, String reason, String reporterAlias,
-                         Instant createdAt, String contentAuthorAlias, String content, String contentStatus) {}
+                         Instant createdAt, String contentAuthorAlias, String content, String contentStatus, String status) {}
+    public record ReportPage(List<Report> items, boolean hasMore, Instant nextTime, UUID nextId) {}
     public record Resolution(String decision, String note) {}
     public record Moderation(String targetType, UUID targetId, String reason) {}
 
@@ -124,8 +125,22 @@ public class CommunityService {
         return jdbc.query("select * from replica.moderation_reports(?, ?)", (rs, row) -> new Report(
                 rs.getObject("id", UUID.class), rs.getObject("post_id", UUID.class), rs.getObject("comment_id", UUID.class),
                 rs.getString("reason"), rs.getString("reporter_alias"), rs.getTimestamp("created_at").toInstant(),
-                rs.getString("content_author_alias"), rs.getString("content"), rs.getString("content_status")),
+                rs.getString("content_author_alias"), rs.getString("content"), rs.getString("content_status"), "OPEN"),
                 accounts.current().accountId(), community);
+    }
+
+    @Transactional public ReportPage reportsPage(UUID community, String status, Instant beforeTime, UUID beforeId, int limit) {
+        // The database checks authorization before validating or evaluating the page.
+        var rows = jdbc.query("select * from replica.moderation_reports_page(?,?,?,?,?,?)", (rs, row) -> new Report(
+                rs.getObject("id", UUID.class), rs.getObject("post_id", UUID.class), rs.getObject("comment_id", UUID.class),
+                rs.getString("reason"), rs.getString("reporter_alias"), rs.getTimestamp("created_at").toInstant(),
+                rs.getString("content_author_alias"), rs.getString("content"), rs.getString("content_status"), rs.getString("status")),
+                accounts.current().accountId(), community, status,
+                beforeTime == null ? null : Timestamp.from(beforeTime), beforeId, limit);
+        boolean more = rows.size() > limit;
+        var visible = more ? List.copyOf(rows.subList(0, limit)) : List.copyOf(rows);
+        var last = more ? visible.getLast() : null;
+        return new ReportPage(visible, more, last == null ? null : last.createdAt(), last == null ? null : last.id());
     }
 
     @Transactional public void hide(UUID community, Moderation request) {

@@ -828,6 +828,148 @@ class PersistenceIT {
                 "{\"note\":\"Missing decision\"}",true).statusCode());
     }
 
+    @Test void moderationQueueFiltersBeforeStableCursorPagingAndNeverExposesReportersToMembers() throws Exception {
+        var author=communityAccount("Queue author");var reporter=communityAccount("Private reporter");
+        var mod=communityAccount("Queue moderator");var outsider=communityAccount("Foreign moderator");
+        UUID c=community(),other=community();join(c,author,"MEMBER");join(c,reporter,"MEMBER");join(c,mod,"MODERATOR");join(other,outsider,"MODERATOR");
+        UUID first=moderationReport(c,author,reporter,false),second=moderationReport(c,author,reporter,false);
+        UUID resolved=moderationReport(c,author,reporter,false),dismissed=moderationReport(c,author,reporter,false);
+        assertEquals("OK",finishReport(c,mod.id(),resolved,"RESOLVED","Resolved after review",false));
+        assertEquals("OK",finishReport(c,mod.id(),dismissed,"DISMISSED","Dismissed after review",false));
+        try(var connection=admin()){execute(connection,"update replica.community_report set created_at='2026-01-01T00:00:00Z' where community_id=?",c);}
+        String queue="/api/communities/"+c+"/moderation/reports";var json=bean(tools.jackson.databind.ObjectMapper.class);
+        for(var denied:List.of(author,reporter,outsider)) {
+            var response=denied.browser().get(queue+"?page=true&limit=1");assertEquals(404,response.statusCode());
+            assertFalse(response.body().contains("Private reporter"));assertFalse(response.body().contains("reporterAlias"));
+            assertEquals(404,denied.browser().get(queue+"?page=true&limit=0&status=INVALID").statusCode());
+        }
+        assertEquals(2,json.readTree(mod.browser().get(queue).body()).size());
+        var page=json.readTree(mod.browser().get(queue+"?page=true&limit=1").body());
+        assertEquals(1,page.get("items").size());assertTrue(page.get("hasMore").asBoolean());
+        assertEquals("OPEN",page.get("items").get(0).get("status").asText());
+        String cursor="&beforeTime="+java.net.URLEncoder.encode(page.get("nextTime").asText(),java.nio.charset.StandardCharsets.UTF_8)+"&beforeId="+page.get("nextId").asText();
+        UUID inserted=moderationReport(c,author,reporter,false);
+        var next=json.readTree(mod.browser().get(queue+"?page=true&limit=1"+cursor).body());
+        assertEquals(1,next.get("items").size());assertFalse(next.get("hasMore").asBoolean());assertTrue(next.get("nextTime").isNull());
+        Set<String> traversed=Set.of(page.get("items").get(0).get("id").asText(),next.get("items").get(0).get("id").asText());
+        assertEquals(Set.of(first.toString(),second.toString()),traversed);assertFalse(traversed.contains(inserted.toString()));
+        String expectedFirst=first.toString().compareTo(second.toString())>0?first.toString():second.toString();
+        assertEquals(expectedFirst,page.get("items").get(0).get("id").asText());
+        for(String state:List.of("RESOLVED","DISMISSED")) {
+            var filtered=json.readTree(mod.browser().get(queue+"?page=true&status="+state).body());
+            assertEquals(1,filtered.get("items").size());assertEquals(state,filtered.get("items").get(0).get("status").asText());
+        }
+        assertEquals(400,mod.browser().get(queue+"?page=true&limit=51").statusCode());
+        assertEquals(400,mod.browser().get(queue+"?page=true&limit=0").statusCode());
+        assertEquals(400,mod.browser().get(queue+"?page=true&status=INVALID").statusCode());
+        assertEquals(400,mod.browser().get(queue+"?page=true&beforeId="+first).statusCode());
+    }
+
+    @Test void concurrentModerationAcceptsOnlyExactRetriesAndAuditsEachTransitionOnce() throws Exception {
+        var author=communityAccount("Race author");var reporter=communityAccount("Race reporter");
+        var mod=communityAccount("Race moderator");var second=communityAccount("Second race moderator");
+        UUID c=community();join(c,author,"MEMBER");join(c,reporter,"MEMBER");join(c,mod,"MODERATOR");join(c,second,"MODERATOR");
+        UUID report=moderationReport(c,author,reporter,false);
+        assertEquals(List.of("OK","OK"),simultaneous(
+                ()->finishReport(c,mod.id(),report,"RESOLVED","Same accepted note",true),
+                ()->finishReport(c,mod.id(),report,"RESOLVED","Same accepted note",true)));
+        assertEquals(2,count("select count(*) from replica.community_moderation_event where report_id=?",report));
+        assertEquals("P1409",finishReport(c,second.id(),report,"RESOLVED","Same accepted note",true));
+        assertEquals("P1409",finishReport(c,mod.id(),report,"RESOLVED","Different note",true));
+        assertEquals("P1409",finishReport(c,mod.id(),report,"RESOLVED","Same accepted note",false));
+        var plain=moderationReport(c,author,reporter,false);
+        assertEquals("OK",finishReport(c,mod.id(),plain,"RESOLVED","Plain resolution",false));
+        assertEquals("OK",finishReport(c,mod.id(),plain,"RESOLVED","Plain resolution",false));
+        assertEquals("P1409",finishReport(c,mod.id(),plain,"RESOLVED","Plain resolution",true));
+        assertEquals(1,count("select count(*) from replica.community_moderation_event where report_id=?",plain));
+        UUID competing=moderationReport(c,author,reporter,true);
+        assertEquals(Set.of("OK","P1409"),new HashSet<>(simultaneous(
+                ()->finishReport(c,mod.id(),competing,"RESOLVED","Hide racing decision",true),
+                ()->finishReport(c,second.id(),competing,"DISMISSED","Dismiss racing decision",false))));
+        assertEquals(1,count("select count(*) from replica.community_moderation_event where report_id=? and action in ('RESOLVE_REPORT','DISMISS_REPORT')",competing));
+        String path="/api/communities/"+c+"/moderation/reports/"+report+"/resolution";
+        assertEquals(409,mod.browser().jsonPost(path,"{\"decision\":\"DISMISSED\",\"note\":\"Different HTTP decision\"}",true).statusCode());
+    }
+
+    @Test void reportedDeletedAndHiddenContentCanBeResolvedWithoutResurrectionOrDuplicateHideEvents() throws Exception {
+        var author=communityAccount("Tombstone author");var reporter=communityAccount("Tombstone reporter");var mod=communityAccount("Tombstone moderator");
+        UUID c=community();join(c,author,"MEMBER");join(c,reporter,"MEMBER");join(c,mod,"MODERATOR");
+        for(boolean comment:List.of(false,true))for(String state:List.of("DELETED","HIDDEN")) {
+            UUID report=moderationReport(c,author,reporter,comment);String table=comment?"community_comment":"community_post",column=comment?"comment_id":"post_id";
+            try(var connection=admin()) {
+                execute(connection,"update replica."+table+" set status=?,body=case when ?='DELETED' then null else body end where id=(select "+column+" from replica.community_report where id=?)",state,state,report);
+            }
+            assertEquals("OK",finishReport(c,mod.id(),report,"RESOLVED","Target already unavailable",true));
+            assertEquals("OK",finishReport(c,mod.id(),report,"RESOLVED","Target already unavailable",true));
+            assertEquals(1,count("select count(*) from replica.community_moderation_event where report_id=?",report));
+            try(var connection=admin()) {
+                assertEquals(state,scalar(connection,"select status from replica."+table+" where id=(select "+column+" from replica.community_report where id=?)",report));
+                var body=scalar(connection,"select body from replica."+table+" where id=(select "+column+" from replica.community_report where id=?)",report);
+                if(state.equals("DELETED"))assertNull(body);else assertNotNull(body);
+            }
+            var queue=bean(tools.jackson.databind.ObjectMapper.class).readTree(mod.browser().get("/api/communities/"+c+"/moderation/reports?page=true&status=RESOLVED").body());
+            var item=java.util.stream.StreamSupport.stream(queue.get("items").spliterator(),false)
+                    .filter(row->row.get("id").asText().equals(report.toString())).findFirst().orElseThrow();
+            assertTrue(item.get("content").isNull(),"History redacts hidden/deleted body even when still stored");
+        }
+    }
+
+    @Test void suspensionIsAdminOnlyAndImmediatelyRevokesOpenSessionsWhilePreservingLastAdmin() throws Exception {
+        var admin=communityAccount("Policy admin");var other=communityAccount("Other policy admin");
+        var mod=communityAccount("Policy moderator");var member=communityAccount("Policy member");
+        UUID c=community();join(c,admin,"ADMIN");join(c,other,"ADMIN");join(c,mod,"MODERATOR");join(c,member,"MEMBER");
+        String root="/api/communities/"+c;var json=bean(tools.jackson.databind.ObjectMapper.class);
+        for(var target:List.of(admin,other,mod,member))assertEquals(404,mod.browser().jsonMethod("PUT",root+"/members",
+                json.writeValueAsString(Map.of("accountId",target.id(),"role",target==member?"MEMBER":target==mod?"MODERATOR":"ADMIN","state","SUSPENDED")),true).statusCode());
+        assertEquals(204,admin.browser().jsonMethod("PUT",root+"/members",json.writeValueAsString(Map.of("accountId",other.id(),"role","ADMIN","state","SUSPENDED")),true).statusCode());
+        assertEquals(404,other.browser().get(root+"/moderation/reports?page=true").statusCode());
+        assertEquals(404,other.browser().jsonPost(root+"/posts",postPayload(UUID.randomUUID(),"Suspended session","Must not persist"),true).statusCode());
+        assertEquals(200,other.browser().get("/api/account").statusCode());
+        assertEquals(409,admin.browser().jsonMethod("PUT",root+"/members",json.writeValueAsString(Map.of("accountId",admin.id(),"role","ADMIN","state","SUSPENDED")),true).statusCode());
+        assertEquals(204,admin.browser().jsonMethod("PUT",root+"/members",json.writeValueAsString(Map.of("accountId",other.id(),"role","ADMIN","state","ACTIVE")),true).statusCode());
+        assertEquals(200,other.browser().get(root+"/moderation/reports?page=true").statusCode());
+    }
+
+    @Test void hideAndResolutionRollBackTogetherWhenFinalAuditFails() throws Exception {
+        var author=communityAccount("Atomic hide author");var reporter=communityAccount("Atomic hide reporter");var mod=communityAccount("Atomic hide moderator");
+        UUID c=community();join(c,author,"MEMBER");join(c,reporter,"MEMBER");join(c,mod,"MODERATOR");
+        UUID report=moderationReport(c,author,reporter,false);
+        try(var connection=admin()) {
+            execute(connection,"create function replica.fixture_reject_resolution() returns trigger language plpgsql as $$ begin if NEW.report_id='"+report+"'::uuid and NEW.action='RESOLVE_REPORT' then raise exception using errcode='22023',message='fixture_reject'; end if; return NEW; end $$");
+            execute(connection,"create trigger fixture_reject_resolution before insert on replica.community_moderation_event for each row execute function replica.fixture_reject_resolution()");
+            try {
+                assertEquals("22023",finishReport(c,mod.id(),report,"RESOLVED","Atomic hide review",true));
+                assertEquals("OPEN",scalar(connection,"select status from replica.community_report where id=?",report));
+                assertEquals("ACTIVE",scalar(connection,"select status from replica.community_post where id=(select post_id from replica.community_report where id=?)",report));
+                assertEquals(0,count("select count(*) from replica.community_moderation_event where report_id=?",report));
+            } finally {
+                execute(connection,"drop trigger fixture_reject_resolution on replica.community_moderation_event");
+                execute(connection,"drop function replica.fixture_reject_resolution()");
+            }
+        }
+        assertEquals("OK",finishReport(c,mod.id(),report,"RESOLVED","Atomic hide review",true));
+        assertEquals(2,count("select count(*) from replica.community_moderation_event where report_id=?",report));
+    }
+
+    private UUID moderationReport(UUID community,CommunityAccount author,CommunityAccount reporter,boolean comment) throws Exception {
+        var json=bean(tools.jackson.databind.ObjectMapper.class);String root="/api/communities/"+community;
+        var post=author.browser().jsonPost(root+"/posts",postPayload(UUID.randomUUID(),"Moderation fixture","Reviewable content"),true);
+        assertEquals(201,post.statusCode());String target=json.readTree(post.body()).get("id").asText();
+        if(comment) {
+            var reply=author.browser().jsonPost(root+"/posts/"+target+"/comments","{\"body\":\"Reviewable reply\"}",true);
+            assertEquals(201,reply.statusCode());target=json.readTree(reply.body()).get("id").asText();
+        }
+        var report=reporter.browser().jsonPost(root+"/reports",json.writeValueAsString(Map.of("targetType",comment?"COMMENT":"POST","targetId",target,"reason","Review this content")),true);
+        assertEquals(201,report.statusCode());return UUID.fromString(json.readTree(report.body()).asText());
+    }
+    private String finishReport(UUID community,UUID actor,UUID report,String decision,String note,boolean hide) throws Exception {
+        try(var connection=login("fixture_runtime")) {
+            if(hide)scalar(connection,"select replica.hide_reported_content(?,?,?,?)",actor,community,report,note);
+            else scalar(connection,"select replica.resolve_community_report(?,?,?,?,?)",actor,community,report,decision,note);
+            return "OK";
+        }catch(SQLException failure){return failure.getSQLState();}
+    }
+
     @Test void lostSessionRejectsMutationsBeforeAuthenticationAndProfileDetectsExpiry() throws Exception {
         var account=communityAccount("Expired session account");
         UUID pilot=community();join(pilot,account,"MEMBER");

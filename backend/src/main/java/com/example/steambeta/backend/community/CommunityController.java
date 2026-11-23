@@ -84,7 +84,14 @@ public class CommunityController {
     }
 
     @GetMapping("/api/communities/{communityId}/moderation/reports")
-    public List<CommunityService.Report> reports(@PathVariable UUID communityId) { return community.reports(communityId); }
+    public Object reports(@PathVariable UUID communityId,
+                          @RequestParam(defaultValue = "false") boolean page,
+                          @RequestParam(defaultValue = "OPEN") String status,
+                          @RequestParam(required = false) Instant beforeTime,
+                          @RequestParam(required = false) UUID beforeId,
+                          @RequestParam(defaultValue = "10") int limit) {
+        return page ? community.reportsPage(communityId, status, beforeTime, beforeId, limit) : community.reports(communityId);
+    }
 
     @PostMapping("/api/communities/{communityId}/moderation/hide")
     @ResponseStatus(HttpStatus.NO_CONTENT)
