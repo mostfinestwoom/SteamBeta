@@ -92,6 +92,30 @@ class CommunityUiIT extends ApplicationTest {
         login(f.b());enter(f.title());sees("Aún no hay publicaciones");assertNull(find("#post-"+post.id()));logout();login(f.mod());enter("Other moderation community");assertNull(find("#moderationButton"));
         var api=environment.as(f.mod());try{var failure=assertThrows(ApiClient.Failure.class,()->api.reports(other.toString()));assertEquals(404,failure.status());}finally{api.logout();}
     }
+    @Test void ca_reportStatesPaginationConflictAndRetry()throws Exception{
+        var f=fixture("Report queue");var reporter=environment.as(f.b());
+        try{for(int i=0;i<12;i++){var post=seed(f,"Queue post "+i);reporter.report(f.group().toString(),"POST",post.id(),"Queue reason "+i);}}finally{reporter.logout();}
+        environment.sql("update replica.community_report set created_at='2026-01-01'::timestamptz where community_id=?",f.group());
+        var moderator=environment.as(f.mod());List<ApiClient.Report> expected;
+        try{expected=moderator.reports(f.group().toString()).stream().sorted(Comparator.comparing(ApiClient.Report::id).reversed()).toList();}finally{moderator.logout();}
+        login(f.mod());enter(f.title());tap("#moderationButton");until("first ten reports",()->reportIds().size()==10);
+        assertEquals(expected.subList(0,10).stream().map(r->"report-"+r.id()).toList(),reportIds());
+        environment.stopBackend();tap("#olderReports");sees("No se pudo confirmar la respuesta");assertEquals(10,reportIds().size());
+        environment.startBackend();tap("#olderReports");ready("#loginIdentifier");sees("La sesión venció");
+        login(f.mod());enter(f.title());tap("#moderationButton");until("restored first page",()->reportIds().size()==10);
+        tap("#olderReports");until("twelve reports after retry",()->reportIds().size()==12);
+        assertEquals(expected.stream().map(r->"report-"+r.id()).toList(),reportIds());assertEquals(12,new HashSet<>(reportIds()).size());assertTrue(fx(()->find("#olderReports").isDisable()));
+        var competing=environment.as(f.a());try{competing.resolveReport(f.group().toString(),expected.getFirst().id(),"DISMISSED","Concurrent review");}finally{competing.logout();}
+        tap("#hideReport-"+expected.getFirst().id());sees("Otro moderador ya resolvió este reporte");until("conflicting report refreshed",()->find("#report-"+expected.getFirst().id())==null);
+        tap("#dismissReport-"+expected.get(1).id());until("resolved item removed",()->find("#report-"+expected.get(1).id())==null);
+        choose("#reportState",o->o.equals("DISMISSED"));until("dismissed history",()->reportIds().size()==2);sees("Estado: DISMISSED");
+        assertNull(find("#hideReport-"+expected.getFirst().id()));assertNull(find("#dismissReport-"+expected.getFirst().id()));
+        choose("#reportState",o->o.equals("RESOLVED"));sees("No hay reportes en este estado.");assertTrue(reportIds().isEmpty());
+        choose("#reportState",o->o.equals("OPEN"));until("remaining open queue",()->reportIds().size()==10);
+        tap("#hideReport-"+expected.get(2).id());until("hidden report removed",()->find("#report-"+expected.get(2).id())==null);
+        choose("#reportState",o->o.equals("RESOLVED"));until("resolved history",()->reportIds().size()==1);sees("Estado: RESOLVED");sees("Estado del contenido: HIDDEN");sees("Contenido ya eliminado u oculto.");assertNull(find("#hideReport-"+expected.get(2).id()));
+    }
+    List<String> reportIds(){return fx(()->find("#reportList")==null?List.of():((VBox)find("#reportList")).getChildren().stream().map(Node::getId).toList());}
     @Test void d_votesSearchAndPersistence()throws Exception{
         var f=fixture("Votes");var api=environment.as(f.a());ApiClient.Post post;
         try{api.tag(f.group().toString(),null,"Algorithms",true);String tag=api.tags(f.group().toString()).getFirst().id();post=api.createPost(f.group().toString(),UUID.randomUUID(),"Literal %_ ÁLGEBRA","Unique body needle",tag);api.createPost(f.group().toString(),UUID.randomUUID(),"Newer untagged post","Ordinary body");}finally{api.logout();}

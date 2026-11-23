@@ -641,28 +641,57 @@ public final class AcademicWindow {
     }
 
     private void openModeration(ApiClient.Community community) {
+        openModeration(community,"OPEN","");
+    }
+    private void openModeration(ApiClient.Community community,String state,String notice) {
         long epoch = scope.reset(); var current = api; accountHeader();
         var back = button("Volver a la comunidad", "secondary"); back.setOnAction(e -> openCommunity(community, ""));
-        var list = new VBox(12); var status = label("Cargando reportes…", "muted");
-        root.setBottom(null); root.setCenter(new ScrollPane(stack(back, label("Reportes pendientes", "title"), status, list)));
-        work(() -> current.reports(community.id()), reports -> {
-            if (!scope.current(epoch)) return;
-            list.getChildren().clear();
-            if (reports.isEmpty()) { status.setText("No hay reportes pendientes."); return; }
-            status.setText("Los reportes y las acciones quedan registrados.");
-            for (var report : reports) {
-                var card = stack(label("Reportado por " + report.reporterAlias(), "section-title"),
-                        label(report.reason(), "muted"), label("Autor: " + report.contentAuthorAlias(), "muted"),
-                        label(report.content() == null ? "Contenido ya eliminado u oculto." : report.content(), "post-body"));
-                var hide = button("Ocultar y resolver", "primary");
-                hide.setOnAction(e -> {
-                    work(() -> { current.hideReported(community.id(), report.id(), "Contenido ocultado tras revisar el reporte."); return true; }, ok -> openModeration(community), err -> { if (!expired(err)) messageDialog(message(err)); });
-                });
-                var dismiss = button("Descartar reporte", "secondary");
-                dismiss.setOnAction(e -> work(() -> { current.resolveReport(community.id(), report.id(), "DISMISSED", "Revisado por el moderador; no se requiere ocultación."); return true; }, ok -> openModeration(community), err -> { if (!expired(err)) messageDialog(message(err)); }));
-                card.getChildren().add(new HBox(8, hide, dismiss)); card.getStyleClass().add("activity"); list.getChildren().add(card);
+        var filter=new ComboBox<String>();filter.setId("reportState");filter.getItems().setAll("OPEN","RESOLVED","DISMISSED");filter.setValue(state);
+        filter.setOnAction(e->openModeration(community,filter.getValue(),""));
+        var refresh=button("Actualizar reportes","secondary");refresh.setId("refreshReports");refresh.setOnAction(e->openModeration(community,state,""));
+        var list = new VBox(12);list.setId("reportList"); var status = label("Cargando reportes…", "muted");status.setId("reportStatus");
+        var more=button("Cargar más reportes","secondary");more.setId("olderReports");
+        root.setBottom(null); root.setCenter(new ScrollPane(stack(back, label("Reportes de la comunidad", "title"),new HBox(8,label("Estado del reporte","muted"),filter,refresh),label(notice,"muted"), status, list,more)));
+        class Queue {
+            String beforeTime,beforeId;boolean busy,hasMore=true;
+            final java.util.Set<String> loaded=new java.util.HashSet<>();
+            void load(){
+                if(busy||!hasMore||!scope.current(epoch))return;
+                busy=true;more.setDisable(true);status.setText("Cargando reportes…");
+                work(()->current.reportPage(community.id(),state,beforeTime,beforeId),page->{
+                    if(!scope.current(epoch))return;
+                    for(var report:page.items())if(loaded.add(report.id()))append(report);
+                    beforeTime=page.nextTime();beforeId=page.nextId();hasMore=page.hasMore();busy=false;more.setDisable(!hasMore);
+                    status.setText(list.getChildren().isEmpty()?(state.equals("OPEN")?"No hay reportes pendientes.":"No hay reportes en este estado."):"Los reportes y las acciones quedan registrados.");
+                },error->{busy=false;if(expired(error))return;more.setDisable(false);status.setText(message(error));});
             }
-        }, error -> { if (!scope.current(epoch) || expired(error)) return; status.setText(message(error)); });
+            void append(ApiClient.Report report){
+                var card = stack(label("Reportado por " + report.reporterAlias(), "section-title"),
+                        label(report.reason(), "muted"),label("Estado: "+report.status(),"muted"),label("Estado del contenido: "+report.contentStatus(),"muted"), label("Autor: " + report.contentAuthorAlias(), "muted"),
+                        label(report.content() == null ? "Contenido ya eliminado u oculto." : report.content(), "post-body"));
+                card.setId("report-"+report.id());
+                if("OPEN".equals(report.status())){
+                    var hide = button("Ocultar y resolver", "primary");hide.setId("hideReport-"+report.id());
+                    var dismiss = button("Descartar reporte", "secondary");dismiss.setId("dismissReport-"+report.id());
+                    var actions=new HBox(8,hide,dismiss);
+                    Consumer<Boolean> resolve=hideContent->{
+                        // Keep the same decision and note available for a safe retry after an uncertain response.
+                        actions.setDisable(true);
+                        work(()->{if(hideContent)current.hideReported(community.id(),report.id(),"Contenido ocultado tras revisar el reporte.");
+                            else current.resolveReport(community.id(),report.id(),"DISMISSED","Revisado por el moderador; no se requiere ocultación.");return true;
+                        },ok->openModeration(community,state,""),error->{
+                            if(expired(error))return;
+                            if(error instanceof ApiClient.Failure failure&&failure.status()==409){
+                                openModeration(community,state,"Otro moderador ya resolvió este reporte. Se actualizaron los reportes.");
+                            }else{actions.setDisable(false);status.setText(message(error));}
+                        });
+                    };
+                    hide.setOnAction(e->resolve.accept(true));dismiss.setOnAction(e->resolve.accept(false));card.getChildren().add(actions);
+                }
+                card.getStyleClass().add("activity"); list.getChildren().add(card);
+            }
+        }
+        var queue=new Queue();more.setOnAction(e->queue.load());queue.load();
     }
 
     private void reloadCommunity(ApiClient.Community community, long expected) {

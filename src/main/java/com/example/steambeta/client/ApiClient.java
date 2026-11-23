@@ -30,7 +30,8 @@ public final class ApiClient {
     public record PostPage(List<Post> posts,String nextBeforeTime,String nextBeforeId,Long nextBeforeScore) {}
     public record VoteResult(long score,int myVote) {}
     public record Comment(String id,String postId,String authorAccountId,String authorAlias,String body,String status,String createdAt,String updatedAt) {}
-    public record Report(String id,String postId,String commentId,String reason,String reporterAlias,String createdAt,String contentAuthorAlias,String content,String contentStatus) {}
+    public record Report(String id,String postId,String commentId,String reason,String reporterAlias,String createdAt,String contentAuthorAlias,String content,String contentStatus,String status) {}
+    public record ReportPage(List<Report> items,boolean hasMore,String nextTime,String nextId) {}
     private record Csrf(String headerName,String token) {}
     public static final class Failure extends RuntimeException {
         private final int status;
@@ -182,6 +183,11 @@ public final class ApiClient {
     }
     public List<Report> reports(String communityId) throws Exception {
         return List.of(json.fromJson(request("/api/communities/"+UUID.fromString(communityId)+"/moderation/reports",null),Report[].class));
+    }
+    public ReportPage reportPage(String communityId,String status,String beforeTime,String beforeId) throws Exception {
+        String path="/api/communities/"+UUID.fromString(communityId)+"/moderation/reports?page=true&limit=10&status="+encode(status);
+        if(beforeTime!=null&&beforeId!=null)path+="&beforeTime="+encode(beforeTime)+"&beforeId="+UUID.fromString(beforeId);
+        return json.fromJson(request(path,null),ReportPage.class);
     }
     public void hide(String communityId,String targetType,String targetId,String reason) throws Exception {
         request("/api/communities/"+UUID.fromString(communityId)+"/moderation/hide",json.toJson(Map.of("targetType",targetType,"targetId",UUID.fromString(targetId),"reason",reason)),"application/json");
