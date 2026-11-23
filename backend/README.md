@@ -11,6 +11,8 @@ Administración, membresías, etiquetas y filtros de fase 2:
 
 Votos, búsqueda y ordenación: [PHASE3-QUICKSTART.md](PHASE3-QUICKSTART.md).
 Perfiles editables y actividad: [PHASE4A-QUICKSTART.md](PHASE4A-QUICKSTART.md).
+Regresión JavaFX headless con backend real aislado:
+[UI-REGRESSION.md](UI-REGRESSION.md), perfil Maven `ui-it` desde la raíz.
 El acceso remoto y la distribución siguen pendientes de la fase 5.
 
 La [guía local paso a paso](LOCAL-QUICKSTART.md) indica qué abrir y qué comandos

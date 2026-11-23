@@ -3,6 +3,10 @@
 Estado vigente y criterios de cierre por fase:
 [Comunidad v1](backend/COMMUNITY-V1-STATUS.md).
 
+Regresión del cliente con TestFX, Monocle y backend/PostgreSQL desechables:
+[UI-REGRESSION](backend/UI-REGRESSION.md). Se ejecuta con
+`.\mvnw.cmd -Pui-it verify`; no requiere arrancar el backend local.
+
 La prioridad es una comunidad universitaria independiente de registros académicos.
 Esta rama incluye registro JavaFX, comunidades, publicaciones, comentarios,
 reportes y moderación. Sigue [la guía del piloto](backend/PILOT-QUICKSTART.md)

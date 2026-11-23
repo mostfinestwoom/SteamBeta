@@ -1,6 +1,6 @@
 # SteamBeta Comunidad v1 — seguimiento único
 
-Actualizado: 2026-11-20. Esta es la fuente vigente para el cierre de las cinco
+Actualizado: 2026-11-23. Esta es la fuente vigente para el cierre de las cinco
 fases. REPLICA-STATE conserva historia; las guías contienen instrucciones, no
 evidencia de aceptación. El alcance futuro incluye votos autorizados en fase 3.
 
@@ -19,6 +19,29 @@ No se declara aprobación visual de casos aún no observados. Este lote implemen
 fase 2 y ahora fase 3; fases 4–5 se entregarán separadamente.
 
 ## Aceptación y división de fase 4
+
+### Regresión automatizada del cliente (2026-11-23)
+
+Suite optativa TestFX/JUnit 5 con Monocle, PostgreSQL desechable y backend real:
+[UI-REGRESSION.md](UI-REGRESSION.md). Allí se registra el resultado por escenario,
+las versiones, el comando y los límites de la evidencia. No añade funcionalidades
+de 4B ni sustituye aceptación visual nativa, DPI, legibilidad o instalador.
+Respuesta retrasada y volumen continúan pendientes; SessionScope conserva sus
+regresiones anteriores. V1–V9 y module-info.java permanecen sin cambios.
+
+Las interacciones detectaron un error de perfil: las declaraciones opcionales
+nulas provocaban un fallo local antes del HTTP; ApiClient las convierte a texto
+vacío. Se añade Actualizar perfil para volver a comprobar acceso con el perfil
+abierto y retirar la vista si la membresía fue revocada. Se añaden identificadores
+de controles para las pruebas, sin introducir endpoints de preparación.
+
+Resultado real: `.\mvnw.cmd -Pui-it verify` terminó con 12 pruebas UI, 0 fallos,
+0 errores y 0 omitidas (2026-11-23, 08:39:59 America/Managua). `mvn test` sin el
+perfil volvió a aprobar 3 pruebas habituales. Se verificó el cierre de los
+procesos propios y la eliminación de los datos temporales. El resultado acredita
+comportamiento headless de fases 1–4A, no aceptación visual nativa. El primer
+clúster con locale C falló en Á/á; el final usa builtin C.UTF-8. El locale de la
+base local no fue modificado ni verificado por esta suite.
 
 El usuario acepta fase 3 como implementada, manteniendo aceptación visual y
 volumen pendientes. Antes de 4A se inició backend local actualizado con V8 sin
