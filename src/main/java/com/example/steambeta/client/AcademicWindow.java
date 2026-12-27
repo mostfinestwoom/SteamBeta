@@ -173,7 +173,7 @@ public final class AcademicWindow {
         alias.setPromptText("Alias público (2 a 60 caracteres)");
         var login = new TextField();
         login.setId("registerLogin");
-        login.setPromptText("Identificador de acceso");
+        login.setPromptText("Único: letras sin tilde, números, punto, guion o @");
         var password = new PasswordField();
         password.setId("registerPassword");
         password.setPromptText("Contraseña (mínimo 12 caracteres)");
@@ -242,11 +242,13 @@ public final class AcademicWindow {
                 fields.setDisable(false);
                 submit.setDisable(false);
                 back.setDisable(false);
-                password.clear();
-                confirmation.clear();
                 if (error instanceof ApiClient.Failure failure && failure.status() == 409) {
-                    status.setText("Ese identificador ya está ocupado. Si acabas de registrarte, vuelve al acceso.");
+                    status.setText("El identificador de acceso «" + name.strip() + "» ya tiene una cuenta. Cambia ese campo (el alias sí puede repetirse) "
+                            + "o vuelve al acceso si la cuenta es tuya.");
+                    login.requestFocus();
                 } else {
+                    password.clear();
+                    confirmation.clear();
                     status.setText(message(error) + " Si la cuenta se creó antes de perder la conexión, puedes intentar acceder.");
                 }
             });
@@ -290,16 +292,23 @@ public final class AcademicWindow {
         var refreshCommunities = button("Actualizar comunidades", "secondary");
         refreshCommunities.setDisable(true);
         refreshCommunities.setOnAction(event -> home());
-        var content = stack(label("Mis comunidades", "title"), status, refreshCommunities, list);
+        var create = button("Crear comunidad", "primary");
+        create.setId("createCommunity");
+        create.setOnAction(event -> createCommunity());
+        var openList = new VBox(14);
+        openList.setId("openCommunities");
+        var content = stack(label("Mis comunidades", "title"), status, new HBox(12, create, refreshCommunities), list,
+                label("Comunidades abiertas", "section-title"), openList);
         var scroll = new ScrollPane(content);
         scroll.setFitToWidth(true);
         root.setCenter(scroll);
+        loadOpenCommunities(openList);
         work(current::communities, communities -> {
             if (!scope.current(epoch)) return;
             refreshCommunities.setDisable(false);
             if (communities.isEmpty()) {
                 status.setText("Tu cuenta está lista. Todavía no perteneces a una comunidad. "
-                        + "El equipo del piloto puede incorporarte usando tu identificador de acceso; después pulsa Actualizar comunidades.");
+                        + "Crea la tuya, únete a una abierta o pide a un administrador que te agregue con tu identificador de acceso.");
                 return;
             }
             status.setText("Elige una comunidad para leer y compartir con tu grupo.");
@@ -316,6 +325,56 @@ public final class AcademicWindow {
             refreshCommunities.setDisable(false);
             status.setText(message(error));
         });
+    }
+
+    private void loadOpenCommunities(VBox list) {
+        var current = api;
+        work(current::openCommunities, communities -> {
+            list.getChildren().clear();
+            if (communities.isEmpty()) list.getChildren().add(label("No hay otras comunidades abiertas por ahora.", "muted"));
+            for (var community : communities) {
+                var join = button("Unirme", "primary");
+                join.setId("join-" + community.id());
+                join.setOnAction(event -> {
+                    join.setDisable(true);
+                    work(() -> current.joinCommunity(community.id()), joined -> openCommunity(joined, "Te uniste a la comunidad."),
+                            error -> { if (!expired(error)) { join.setDisable(false); messageDialog(message(error)); } });
+                });
+                var card = stack(label(community.name(), "section-title"), label(community.description(), "muted"),
+                        label("Reglas: " + community.rules(), "muted"), label("Integrantes: " + community.members(), "muted"), join);
+                card.getStyleClass().add("activity");
+                list.getChildren().add(card);
+            }
+        }, error -> { if (!expired(error)) list.getChildren().setAll(label(message(error), "error")); });
+    }
+
+    private void createCommunity() {
+        scope.reset();
+        var current = api;
+        accountHeader();
+        var name = new TextField(); name.setId("communityName"); name.setPromptText("3 a 100 caracteres");
+        var description = new TextArea(); description.setId("communityDescription"); description.setPromptText("Opcional, hasta 1 000 caracteres");
+        var rules = new TextArea("Respeto y participación constructiva."); rules.setId("communityRules");
+        for (var area : new TextArea[]{description, rules}) { area.setWrapText(true); area.setPrefRowCount(3); }
+        var open = new CheckBox("Abierta: cualquier cuenta puede encontrarla y unirse"); open.setId("communityOpen"); open.setSelected(true);
+        var status = label("", "error"); status.setId("createStatus");
+        var save = button("Crear comunidad", "primary"); save.setId("saveCommunity");
+        var cancel = button("Cancelar", "secondary"); cancel.setOnAction(event -> home());
+        save.setOnAction(event -> {
+            String title = name.getText().strip(), about = description.getText().strip(), norms = rules.getText().strip();
+            boolean isOpen = open.isSelected();
+            if (title.length() < 3 || title.length() > 100 || about.length() > 1000 || norms.isEmpty() || norms.length() > 3000) {
+                status.setText("Revisa el nombre (3–100 caracteres), la descripción (hasta 1 000) y las reglas (1–3 000).");
+                return;
+            }
+            save.setDisable(true);
+            work(() -> current.createCommunity(title, about, norms, isOpen), created -> openCommunity(created, "Comunidad creada. Eres su administrador."),
+                    error -> { if (!expired(error)) { save.setDisable(false); status.setText(message(error)); } });
+        });
+        var scroll = new ScrollPane(stack(label("Crear comunidad", "title"), label("Nombre", "field-label"), name,
+                label("Descripción", "field-label"), description, label("Reglas", "field-label"), rules, open, new HBox(12, save, cancel), status));
+        scroll.setFitToWidth(true);
+        root.setCenter(scroll);
     }
 
     private void openCommunity(ApiClient.Community community, String notification) {
@@ -467,7 +526,8 @@ public final class AcademicWindow {
         var card = new VBox(10);card.setId("post-"+post.id());
         card.getStyleClass().add("activity");
         card.getChildren().addAll(label(post.title(), "section-title"),
-                label(post.authorAlias() + " · " + dateFormat.format(Instant.parse(post.createdAt())), "muted"));
+                new HBox(10, Avatar.draw(Avatar.decode(post.authorAvatar(), post.authorAccountId()), 44),
+                        label(post.authorAlias() + " · " + dateFormat.format(Instant.parse(post.createdAt())), "muted")));
         if (post.body() != null && !post.body().isBlank()) card.getChildren().add(label(post.body(), "post-body"));
         if ("DELETED".equals(post.status())) card.getChildren().add(label("La publicación fue eliminada; las respuestas existentes se conservan.", "muted"));
 
@@ -576,6 +636,8 @@ public final class AcademicWindow {
         var scroll=new ScrollPane(content);scroll.setFitToWidth(true);root.setCenter(scroll);
         work(()->own?current.editableProfile():current.publicProfile(accountId),profile->{
             status.setText("Universidad y carrera declaradas; identidad institucional no verificada.");
+            int[] avatar=Avatar.decode(profile.avatar(),accountId);content.getChildren().add(Avatar.draw(avatar,140));
+            if(own){var credential=button("Editar credencial","secondary");credential.setId("editCredential");credential.setOnAction(e->editCredential(avatar));content.getChildren().add(credential);}
             var alias=new TextField(profile.alias());alias.setId("profileAlias");var description=new TextArea(profile.description());description.setId("profileDescription");description.setWrapText(true);description.setPrefRowCount(3);
             var university=new TextField(profile.declaredUniversity());university.setId("profileUniversity");var career=new TextField(profile.declaredCareer());career.setId("profileCareer");
             if(own){content.getChildren().addAll(label("Alias (2–60 caracteres)","field-label"),alias,label("Descripción (hasta 300)","field-label"),description,
@@ -586,6 +648,38 @@ public final class AcademicWindow {
             var list=new VBox(10);var more=button("Más actividad","secondary");content.getChildren().addAll(label("Actividad visible para ti","section-title"),list,more);
             loadActivity(current,accountId,list,more,null,null);
         },error->{if(!expired(error))status.setText(message(error));});
+    }
+    private void editCredential(int[] saved) {
+        scope.reset();var current=api;accountHeader();
+        int[] choice=saved.clone();
+        var portrait=new StackPane();portrait.setId("credentialPreview");
+        var names=new Label[choice.length];
+        Runnable show=()->{portrait.getChildren().setAll(Avatar.draw(choice,200));
+            for(int i=0;i<names.length;i++)names[i].setText(Avatar.TRAITS[i].options()[choice[i]].name());};
+        var controls=new VBox(8);
+        for(int i=0;i<choice.length;i++){
+            int trait=i,count=Avatar.TRAITS[i].options().length;String title=Avatar.TRAITS[i].title();
+            names[i]=label("","credential-value");names[i].setId("trait-"+i);
+            var previous=button("<","credential-button");previous.setAccessibleText(title+": anterior");
+            previous.setOnAction(e->{choice[trait]=(choice[trait]+count-1)%count;show.run();});
+            var next=button(">","credential-button");next.setId("next-"+i);next.setAccessibleText(title+": siguiente");
+            next.setOnAction(e->{choice[trait]=(choice[trait]+1)%count;show.run();});
+            controls.getChildren().addAll(label(title,"credential-label"),new HBox(8,previous,names[i],next));
+        }
+        var status=label("","error");
+        var shuffle=button("GENERAR ALEATORIO","credential-button");
+        shuffle.setOnAction(e->{System.arraycopy(Avatar.random(new java.util.Random()),0,choice,0,choice.length);show.run();});
+        var save=button("GUARDAR CREDENCIAL","credential-button");save.getStyleClass().add("credential-primary");save.setId("saveCredential");
+        save.setOnAction(e->{String code=Avatar.encode(choice);save.setDisable(true);
+            work(()->{current.saveAvatar(code);return true;},ok->openProfile(current.accountId(),true),
+                error->{if(!expired(error)){save.setDisable(false);status.setText(message(error));}});});
+        var cancel=button("CANCELAR","credential-button");cancel.setOnAction(e->openProfile(current.accountId(),true));
+        controls.getChildren().addAll(new FlowPane(8,8,shuffle,save,cancel),status);HBox.setHgrow(controls,Priority.ALWAYS);
+        portrait.setAlignment(Pos.TOP_LEFT);portrait.setMinWidth(200);
+        var card=new HBox(18,portrait,controls);card.getStyleClass().add("credential-card");
+        var page=stack(label("MI CUENTA","credential-label"),label("Editar credencial","title"),card);page.getStyleClass().add("credential-page");
+        var scroll=new ScrollPane(page);scroll.setFitToWidth(true);scroll.setFitToHeight(true);root.setCenter(scroll);
+        show.run();
     }
     private void loadActivity(ApiClient current,String account,VBox list,Button more,String time,String id){
         more.setDisable(true);work(()->current.activity(account,time,id),page->{

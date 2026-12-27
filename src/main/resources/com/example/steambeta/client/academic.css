@@ -40,3 +40,13 @@ HBox { -fx-alignment: center-left; }
 .text-area { -fx-prompt-text-fill: #a2b7c6; -fx-text-fill: #eff6fa; -fx-control-inner-background: #0f1d28; -fx-border-color: #536c7d; }
 .text-area .content { -fx-background-color: #0f1d28; }
 .post-body { -fx-font-size: 15px; -fx-line-spacing: 3px; }
+.credential-page { -fx-background-color: #121212; }
+.credential-card { -fx-background-color: #1E1E1E; -fx-border-color: #333333; -fx-padding: 18; }
+.credential-label { -fx-font-family: "Consolas"; -fx-font-size: 13px; -fx-text-fill: #d4d4d4; }
+.credential-value { -fx-font-size: 14px; }
+.credential-button { -fx-font-family: "Consolas"; -fx-background-color: #1E1E1E; -fx-text-fill: #e5e5e5; -fx-border-color: #6b6b6b; -fx-background-radius: 0; -fx-padding: 8 13; }
+.credential-button:hover { -fx-background-color: #333333; }
+.credential-button:focused { -fx-border-color: #F59E0B; -fx-border-width: 1; -fx-border-radius: 0; }
+.credential-primary { -fx-background-color: #F59E0B; -fx-border-color: #F59E0B; -fx-text-fill: #0A0A0A; }
+.credential-primary:hover { -fx-background-color: #FBBF24; }
+.credential-primary:focused { -fx-border-color: #ffffff; }

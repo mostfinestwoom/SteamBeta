@@ -19,6 +19,18 @@ public class CommunityController {
         return community.mine();
     }
 
+    @GetMapping("/api/communities")
+    public List<CommunityService.OpenCommunity> open() { return community.open(); }
+
+    @PostMapping("/api/communities")
+    @ResponseStatus(HttpStatus.CREATED)
+    public CommunityService.Community createCommunity(@RequestBody CommunityService.CommunityDraft draft) {
+        return community.createCommunity(draft);
+    }
+
+    @PutMapping("/api/communities/{communityId}/membership")
+    public CommunityService.Community join(@PathVariable UUID communityId) { return community.join(communityId); }
+
     @GetMapping("/api/communities/{communityId}/posts")
     public CommunityService.Page posts(@PathVariable UUID communityId,
                                       @RequestParam(required = false) Instant beforeTime,

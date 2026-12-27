@@ -25,6 +25,10 @@ public class ProfileController {
   return json.readTree(jdbc.queryForObject("select replica.update_profile(?,?,?,?,?,?)",String.class,accounts.current().accountId(),
     value.alias(),value.description(),optional(value.declaredUniversity()),optional(value.declaredCareer()),value.version()));
  }
+ public record AvatarEdit(String avatar){}
+ @PutMapping("/api/account/avatar") @ResponseStatus(HttpStatus.NO_CONTENT) public void avatar(@RequestBody AvatarEdit value){
+  jdbc.queryForObject("select replica.set_avatar(?,?)",Object.class,accounts.current().accountId(),value.avatar());
+ }
  private String optional(String value){return value==null||value.isBlank()?null:value.strip();}
  @GetMapping("/api/profiles/{accountId}") public JsonNode profile(@PathVariable UUID accountId){return json.readTree(jdbc.queryForObject("select replica.visible_profile(?,?)",String.class,accounts.current().accountId(),accountId));}
  @GetMapping("/api/profiles/{accountId}/activity") public Page activity(@PathVariable UUID accountId,

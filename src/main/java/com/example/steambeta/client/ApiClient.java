@@ -12,7 +12,7 @@ import java.util.*;
 public final class ApiClient {
     public record Identity(String studentId,String alias,String universityName) {}
     public record Profile(String accountId,String alias,String declaredUniversity,String declaredCareer,boolean institutionalIdentityVerified) {}
-    public record PublicProfile(String accountId,String alias,String description,String declaredUniversity,String declaredCareer,boolean institutionalIdentityVerified,Long version){}
+    public record PublicProfile(String accountId,String alias,String description,String declaredUniversity,String declaredCareer,boolean institutionalIdentityVerified,Long version,String avatar){}
     public record ProfileActivity(String id,String kind,String communityId,String postId,String title,String body,String createdAt){}
     public record ActivityPage(List<ProfileActivity> items,String nextBeforeTime,String nextBeforeId){}
     public record Subject(String offeringId,String code,String name,String termCode,String sectionCode,
@@ -20,13 +20,14 @@ public final class ApiClient {
     public record Activity(String activityId,String code,String name,boolean required,boolean completed) {}
     public record Detail(Subject summary,List<Activity> activities) {}
     public record Community(String id,String slug,String name,String description,String rules,String role) {}
+    public record OpenCommunity(String id,String name,String description,String rules,long members) {}
     public record Tag(String id,String name,boolean active) { @Override public String toString(){return name;} }
     public record Member(String accountId,String alias,String role,String state) {}
     public record Settings(String id,String name,String description,String rules,long version) {}
     public record Administration(Settings community,List<Member> members,List<Tag> tags,String offeringId) {}
     public record AcademicContext(String subjectId,String subjectName,String offeringId,String termCode,String sectionCode) {}
     public record Post(String id,String communityId,String authorAccountId,String authorAlias,
-                       String title,String body,String createdAt,String status,long commentCount,long score,int myVote) {}
+                       String title,String body,String createdAt,String status,long commentCount,long score,int myVote,String authorAvatar) {}
     public record PostPage(List<Post> posts,String nextBeforeTime,String nextBeforeId,Long nextBeforeScore) {}
     public record VoteResult(long score,int myVote) {}
     public record Comment(String id,String postId,String authorAccountId,String authorAlias,String body,String status,String createdAt,String updatedAt) {}
@@ -97,6 +98,18 @@ public final class ApiClient {
     }
     public List<Community> communities() throws Exception {
         return List.of(json.fromJson(request("/api/me/communities",null),Community[].class));
+    }
+    public List<OpenCommunity> openCommunities() throws Exception {
+        return List.of(json.fromJson(request("/api/communities",null),OpenCommunity[].class));
+    }
+    public Community createCommunity(String name,String description,String rules,boolean open) throws Exception {
+        return json.fromJson(request("/api/communities",json.toJson(Map.of("name",name,"description",description,"rules",rules,"open",open)),"application/json"),Community.class);
+    }
+    public Community joinCommunity(String id) throws Exception {
+        return json.fromJson(request("/api/communities/"+UUID.fromString(id)+"/membership",null,"application/json","PUT"),Community.class);
+    }
+    public void saveAvatar(String avatar) throws Exception {
+        request("/api/account/avatar",json.toJson(Map.of("avatar",avatar)),"application/json","PUT");
     }
     public Profile profile() throws Exception { return json.fromJson(request("/api/account",null),Profile.class); }
     public PublicProfile publicProfile(String id)throws Exception{return json.fromJson(request("/api/profiles/"+UUID.fromString(id),null),PublicProfile.class);}

@@ -634,7 +634,7 @@ class PersistenceIT {
         assertEquals(1, posts.size());
         assertEquals("A question shared with the pilot.", posts.get(0).get("body").asText());
         assertEquals("First pilot member", posts.get(0).get("authorAlias").asText());
-        assertEquals(11, posts.get(0).size());
+        assertEquals(12, posts.get(0).size());
         assertFalse(read.body().contains("password"));
         assertFalse(read.body().contains(first.login()));
         assertFalse(read.body().contains("studentId"));
@@ -693,6 +693,48 @@ class PersistenceIT {
         assertEquals(404, member.browser().get(path).statusCode());
         assertEquals(404, member.browser().jsonPost(path,
                 postPayload(UUID.randomUUID(), "Denied post", "Content"), true).statusCode());
+    }
+
+    @Test void openCommunitiesCanBeCreatedAndJoinedWithoutBypassingRemoval() throws Exception {
+        var json = bean(tools.jackson.databind.ObjectMapper.class);
+        var owner = communityAccount("Community owner"); var guest = communityAccount("Community guest");
+        String draft = "{\"name\":\"  Graph club  \",\"description\":\"\",\"rules\":\"Be kind\",\"open\":%s}";
+        assertEquals(403, owner.browser().jsonPost("/api/communities", draft.formatted(true), false).statusCode());
+        assertEquals(400, owner.browser().jsonPost("/api/communities", draft.formatted(true).replace("Graph club", "x"), true).statusCode());
+        var response = owner.browser().jsonPost("/api/communities", draft.formatted(true), true);
+        assertEquals(201, response.statusCode());
+        var created = json.readTree(response.body());
+        assertEquals("ADMIN", created.get("role").asText()); assertEquals("Graph club", created.get("name").asText());
+        String id = created.get("id").asText(), join = "/api/communities/" + id + "/membership";
+        String closed = json.readTree(owner.browser().jsonPost("/api/communities", draft.formatted(false), true).body()).get("id").asText();
+        var listed = guest.browser().get("/api/communities").body();
+        assertTrue(listed.contains(id)); assertFalse(listed.contains(closed));
+        assertFalse(owner.browser().get("/api/communities").body().contains(id));
+        assertEquals(404, guest.browser().jsonMethod("PUT", "/api/communities/" + closed + "/membership", null, true).statusCode());
+        for (var reply : simultaneous(() -> guest.browser().jsonMethod("PUT", join, null, true),
+                () -> guest.browser().jsonMethod("PUT", join, null, true))) assertEquals(200, reply.statusCode());
+        assertEquals("MEMBER", json.readTree(guest.browser().jsonMethod("PUT", join, null, true).body()).get("role").asText());
+        for (String state : List.of("SUSPENDED", "REMOVED")) {
+            try (var db = admin()) {
+                execute(db, "update replica.community_membership set state=? where community_id=? and account_id=?", state, UUID.fromString(id), guest.id());
+            }
+            assertEquals(404, guest.browser().jsonMethod("PUT", join, null, true).statusCode());
+            assertFalse(guest.browser().get("/api/communities").body().contains(id));
+        }
+    }
+
+    @Test void avatarIsValidatedAndVisibleOnProfileAndPosts() throws Exception {
+        var json = bean(tools.jackson.databind.ObjectMapper.class);
+        var author = communityAccount("Avatar author"); var peer = communityAccount("Avatar peer");
+        UUID c = community(); join(c, author, "MEMBER"); join(c, peer, "MEMBER");
+        assertEquals(403, author.browser().jsonMethod("PUT", "/api/account/avatar", "{\"avatar\":\"3-0-0-0-0-0\"}", false).statusCode());
+        for (String invalid : List.of("{}", "{\"avatar\":\"3-0-0\"}", "{\"avatar\":\"<svg/>\"}"))
+            assertEquals(400, author.browser().jsonMethod("PUT", "/api/account/avatar", invalid, true).statusCode());
+        assertEquals(204, author.browser().jsonMethod("PUT", "/api/account/avatar", "{\"avatar\":\"3-0-1-0-2-4\"}", true).statusCode());
+        assertEquals("3-0-1-0-2-4", json.readTree(peer.browser().get("/api/profiles/" + author.id()).body()).get("avatar").asText());
+        String posts = "/api/communities/" + c + "/posts";
+        assertEquals(201, author.browser().jsonPost(posts, postPayload(UUID.randomUUID(), "Avatar post", "Body"), true).statusCode());
+        assertEquals("3-0-1-0-2-4", json.readTree(peer.browser().get(posts).body()).get("posts").get(0).get("authorAvatar").asText());
     }
 
     @Test void communityPostRetriesAreIdempotentAndInvalidContentIsRejected() throws Exception {
@@ -1147,7 +1189,7 @@ class PersistenceIT {
         assertEquals(403,first.browser().jsonMethod("PUT",own,body,false).statusCode());
         var replies=simultaneous(()->first.browser().jsonMethod("PUT",own,body,true),()->first.browser().jsonMethod("PUT",own,body,true));
         assertEquals(Set.of(200,409),new HashSet<>(replies.stream().map(r->r.statusCode()).toList()));
-        var profile=json.readTree(peer.browser().get(publicPath).body());assertEquals(6,profile.size());assertFalse(profile.get("institutionalIdentityVerified").asBoolean());assertEquals("Updated alias",profile.get("alias").asText());
+        var profile=json.readTree(peer.browser().get(publicPath).body());assertEquals(7,profile.size());assertFalse(profile.get("institutionalIdentityVerified").asBoolean());assertEquals("Updated alias",profile.get("alias").asText());
         assertFalse(profile.toString().contains(first.login()));assertFalse(profile.has("version"));assertFalse(profile.has("studentId"));assertFalse(profile.has("password"));
         assertEquals("Profile peer",json.readTree(peer.browser().get(own).body()).get("alias").asText());
         assertEquals("Updated alias",json.readTree(first.browser().get("/api/account").body()).get("alias").asText());

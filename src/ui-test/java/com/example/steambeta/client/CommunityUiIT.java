@@ -194,6 +194,18 @@ class CommunityUiIT extends ApplicationTest {
         var f=fixture("Resilience");login(f.b());enter(f.title());environment.stopBackend();button("Ver más recientes");sees("Comprueba la conexión");
         button("Mis comunidades");sees("Comprueba la conexión");assertNotNull(find("#logoutButton"));environment.startBackend();button("Actualizar comunidades");ready("#loginIdentifier");sees("La sesión venció");login(f.b());sees(f.title());
     }
+    @Test void l_createJoinAndCustomizeAvatar()throws Exception{
+        var owner=environment.user("Creator");var guest=environment.user("Joiner");String name="Open "+UUID.randomUUID();
+        login(owner);tap("#createCommunity");text("#communityName",name);tap("#saveCommunity");sees("Comunidad creada");publish("First post","Hello");logout();
+        login(guest);sees(name);var api=environment.as(guest);String id;try{id=api.openCommunities().stream().filter(c->c.name().equals(name)).findFirst().orElseThrow().id();}finally{api.logout();}
+        tap("#join-"+id);sees("Te uniste a la comunidad.");sees("First post");
+        button("Mi perfil");tap("#editCredential");ready("#trait-0");String before=fx(()->((Label)find("#trait-0")).getText());tap("#next-0");
+        String chosen=fx(()->((Label)find("#trait-0")).getText());assertNotEquals(before,chosen);tap("#saveCredential");tap("#editCredential");ready("#trait-0");assertEquals(chosen,fx(()->((Label)find("#trait-0")).getText()));
+    }
+    @Test void m_takenIdentifierIsExplainedAndPasswordKept()throws Exception{
+        var taken=environment.user("Taken");tap("#openRegistration");text("#registerAlias","Another alias");text("#registerLogin",taken.login());text("#registerPassword","long-enough-password");text("#registerConfirmation","long-enough-password");tap("#registerButton");
+        sees("ya tiene una cuenta");assertEquals("long-enough-password",fx(()->((PasswordField)find("#registerPassword")).getText()));
+    }
     @Test void k_registrationThroughTheInterface()throws Exception{
         String login="ui.register."+UUID.randomUUID(),password=UUID.randomUUID().toString();
         tap("#openRegistration");text("#registerAlias","Registered through UI");text("#registerLogin",login);
