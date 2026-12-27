@@ -25,7 +25,7 @@ public class CommunityService {
     public record VoteResult(long score,int myVote) {}
     public record Draft(UUID requestKey, String title, String body, List<UUID> tagIds) {}
     public record Comment(UUID id, UUID postId, UUID authorAccountId, String authorAlias, String body,
-                          String status, Instant createdAt, Instant updatedAt) {}
+                          String status, Instant createdAt, Instant updatedAt, String authorAvatar) {}
     public record CommentDraft(String body) {}
     public record PostEdit(String title, String body) {}
     public record ReportDraft(String targetType, UUID targetId, String reason) {}
@@ -66,6 +66,11 @@ public class CommunityService {
     public Community join(UUID community) {
         jdbc.queryForObject("select replica.join_community(?, ?)", Object.class, accounts.current().accountId(), community);
         return mine(community);
+    }
+
+    @Transactional
+    public void leave(UUID community) {
+        jdbc.queryForObject("select replica.leave_community(?, ?)", Object.class, accounts.current().accountId(), community);
     }
 
     private Community mine(UUID community) {
@@ -121,17 +126,17 @@ public class CommunityService {
     }
 
     @Transactional public List<Comment> comments(UUID community, UUID post) {
-        return jdbc.query("select * from replica.community_comments(?, ?, ?)", CommunityService::comment,
+        return jdbc.query("select c.*, replica.account_avatar(c.author_account_id) author_avatar from replica.community_comments(?, ?, ?) c", CommunityService::comment,
                 accounts.current().accountId(), community, post);
     }
 
     @Transactional public Comment createComment(UUID community, UUID post, CommentDraft draft) {
-        return jdbc.queryForObject("select * from replica.create_community_comment(?, ?, ?, ?)", CommunityService::comment,
+        return jdbc.queryForObject("select c.*, replica.account_avatar(c.author_account_id) author_avatar from replica.create_community_comment(?, ?, ?, ?) c", CommunityService::comment,
                 accounts.current().accountId(), community, post, text(draft == null ? null : draft.body(), 1, 5000));
     }
 
     @Transactional public Comment editComment(UUID community, UUID id, CommentDraft draft) {
-        return jdbc.queryForObject("select * from replica.edit_community_comment(?, ?, ?, ?)", CommunityService::comment,
+        return jdbc.queryForObject("select c.*, replica.account_avatar(c.author_account_id) author_avatar from replica.edit_community_comment(?, ?, ?, ?) c", CommunityService::comment,
                 accounts.current().accountId(), community, id, text(draft == null ? null : draft.body(), 1, 5000));
     }
 
@@ -200,7 +205,7 @@ public class CommunityService {
     private static Comment comment(ResultSet rs, int row) throws SQLException {
         return new Comment(rs.getObject("id", UUID.class), rs.getObject("post_id", UUID.class),
                 rs.getObject("author_account_id", UUID.class), rs.getString("author_alias"), rs.getString("body"),
-                rs.getString("status"), rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant());
+                rs.getString("status"), rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant(), rs.getString("author_avatar"));
     }
     private static ResponseStatusException bad() { return new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid_request"); }
     private static String text(String value, int minimum, int maximum) {

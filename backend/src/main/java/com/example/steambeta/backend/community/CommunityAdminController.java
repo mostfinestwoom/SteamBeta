@@ -19,5 +19,6 @@ public class CommunityAdminController {
     @PutMapping("/tags") public UUID tag(@PathVariable UUID communityId,@RequestBody CommunityAdminService.Tag value){return service.tag(communityId,value);}
     @PutMapping("/posts/{postId}/tags") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void assign(@PathVariable UUID communityId,@PathVariable UUID postId,@RequestBody CommunityAdminService.Tags value){service.assign(communityId,postId,value);}
+    @GetMapping("/report") public JsonNode report(@PathVariable UUID communityId){return service.report(communityId);}
     @GetMapping("/context") public JsonNode context(@PathVariable UUID communityId){return service.context(communityId);}
 }

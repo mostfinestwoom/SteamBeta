@@ -206,6 +206,24 @@ class CommunityUiIT extends ApplicationTest {
         var taken=environment.user("Taken");tap("#openRegistration");text("#registerAlias","Another alias");text("#registerLogin",taken.login());text("#registerPassword","long-enough-password");text("#registerConfirmation","long-enough-password");tap("#registerButton");
         sees("ya tiene una cuenta");assertEquals("long-enough-password",fx(()->((PasswordField)find("#registerPassword")).getText()));
     }
+    @Test void n_leaveReopenAndRejoinCommunity()throws Exception{
+        var f=fixture("Leaving");login(f.a());enter(f.title());tap("#leaveCommunity");until("leave confirmation",()->!lookup(".dialog-pane").queryAll().isEmpty());modalButton("OK");
+        until("last administrator notice",()->lookup(".dialog-pane").queryAll().stream().anyMatch(n->String.valueOf(((DialogPane)n).getContentText()).contains("al menos un administrador")));modalButton("OK");
+        button("Administrar comunidad");ready("#adminOpen");assertFalse(fx(()->((CheckBox)find("#adminOpen")).isSelected()));tap("#adminOpen");button("Guardar datos y reglas");sees("Elige una comunidad");logout();
+        login(f.b());enter(f.title());tap("#leaveCommunity");until("leave confirmation",()->!lookup(".dialog-pane").queryAll().isEmpty());modalButton("OK");
+        sees("Todavía no perteneces");tap("#join-"+f.group());sees("Te uniste a la comunidad.");
+    }
+    @Test void o_dailyReportShowsQuotaAndLevels()throws Exception{
+        var f=fixture("Report");var post=seed(f,"Energy source");
+        for(int i=0;i<3;i++){var voter=environment.user("Voter "+i);environment.join(f.group(),voter,"MEMBER");var api=environment.as(voter);try{api.vote(f.group().toString(),post.id(),1);}finally{api.logout();}}
+        login(f.b());enter(f.title());tap("#dailyReport");sees("ENERGÍA 1 / 6");sees("Faltan 5 aportes");sees("NIVEL II · Energía 3");sees("(tú)");
+    }
+    @Test void p_passwordChangeThroughTheInterface()throws Exception{
+        var user=environment.user("Password");String next="ui-replacement-password";login(user);button("Mi perfil");tap("#changePassword");
+        text("#currentPassword","not-the-password");text("#newPassword",next);text("#repeatPassword",next);tap("#savePassword");sees("La contraseña actual no es correcta.");
+        text("#currentPassword",user.password());tap("#savePassword");until("password notice",()->!lookup(".dialog-pane").queryAll().isEmpty());modalButton("OK");logout();
+        login(new UiEnvironment.User(user.login(),next,user.alias(),user.id()));
+    }
     @Test void k_registrationThroughTheInterface()throws Exception{
         String login="ui.register."+UUID.randomUUID(),password=UUID.randomUUID().toString();
         tap("#openRegistration");text("#registerAlias","Registered through UI");text("#registerLogin",login);

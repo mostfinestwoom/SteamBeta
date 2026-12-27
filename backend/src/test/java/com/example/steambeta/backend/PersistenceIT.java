@@ -723,6 +723,79 @@ class PersistenceIT {
         }
     }
 
+    @Test void leavingKeepsAnAdministratorAllowsReturnAndArchivesWhenEmpty() throws Exception {
+        var owner = communityAccount("Leaving owner"); var guest = communityAccount("Leaving guest");
+        UUID c = community(); join(c, owner, "ADMIN"); join(c, guest, "MEMBER");
+        var json = bean(tools.jackson.databind.ObjectMapper.class);
+        String root = "/api/communities/" + c, membership = root + "/membership";
+        assertEquals(403, guest.browser().jsonMethod("DELETE", membership, null, false).statusCode());
+        var refused = owner.browser().jsonMethod("DELETE", membership, null, true);
+        assertEquals(409, refused.statusCode()); assertTrue(refused.body().contains("last_administrator"));
+        assertEquals(200, owner.browser().get(root + "/posts").statusCode());
+        assertEquals(204, guest.browser().jsonMethod("DELETE", membership, null, true).statusCode());
+        assertEquals(404, guest.browser().get(root + "/posts").statusCode());
+        assertEquals(404, guest.browser().jsonMethod("PUT", membership, null, true).statusCode());
+        assertFalse(json.readTree(owner.browser().get(root + "/administration").body()).get("community").get("open").asBoolean());
+        String open = "{\"name\":\"Reopened\",\"description\":\"\",\"rules\":\"Rules\",\"version\":%d%s}";
+        assertEquals(404, guest.browser().jsonMethod("PUT", root, open.formatted(0, ",\"open\":true"), true).statusCode());
+        assertEquals(204, owner.browser().jsonMethod("PUT", root, open.formatted(0, ",\"open\":true"), true).statusCode());
+        assertEquals(204, owner.browser().jsonMethod("PUT", root, open.formatted(1, ""), true).statusCode());
+        assertEquals(200, guest.browser().jsonMethod("PUT", membership, null, true).statusCode(), "Omitting open keeps it open");
+        try (var db = admin()) {
+            execute(db, "update replica.community_membership set state='SUSPENDED' where community_id=? and account_id=?", c, guest.id());
+        }
+        assertEquals(404, guest.browser().jsonMethod("DELETE", membership, null, true).statusCode(), "A suspension cannot be erased by leaving");
+        assertEquals(204, owner.browser().jsonMethod("DELETE", membership, null, true).statusCode());
+        assertEquals(0, count("select count(*) from replica.community where id=? and active", c));
+    }
+
+    @Test void concurrentDeparturesNeverLeaveMembersWithoutAdministrator() throws Exception {
+        var first = communityAccount("First admin"); var second = communityAccount("Second admin"); var member = communityAccount("Remaining");
+        UUID c = community(); join(c, first, "ADMIN"); join(c, second, "ADMIN"); join(c, member, "MEMBER");
+        String path = "/api/communities/" + c + "/membership";
+        var replies = simultaneous(() -> first.browser().jsonMethod("DELETE", path, null, true),
+                () -> second.browser().jsonMethod("DELETE", path, null, true));
+        assertEquals(List.of(204, 409), replies.stream().map(java.net.http.HttpResponse::statusCode).sorted().toList());
+        assertEquals(1, count("select count(*) from replica.community_membership where community_id=? and role='ADMIN' and active", c));
+    }
+
+    @Test void passwordChangeRequiresTheCurrentOneAndReplacesIt() throws Exception {
+        var account = communityAccount("Password owner"); String next = "replacement-" + UUID.randomUUID();
+        var json = bean(tools.jackson.databind.ObjectMapper.class); String path = "/api/account/password";
+        String valid = json.writeValueAsString(Map.of("current", account.password(), "replacement", next));
+        assertEquals(403, account.browser().jsonMethod("PUT", path, valid, false).statusCode());
+        for (String rejected : List.of("{}", json.writeValueAsString(Map.of("current", "wrong-password", "replacement", next)),
+                json.writeValueAsString(Map.of("current", account.password(), "replacement", "short")),
+                json.writeValueAsString(Map.of("current", account.password(), "replacement", "ñ".repeat(37)))))
+            assertEquals(400, account.browser().jsonMethod("PUT", path, rejected, true).statusCode());
+        assertEquals(204, account.browser().jsonMethod("PUT", path, valid, true).statusCode());
+        var fresh = new Browser(); fresh.csrf();
+        assertEquals(401, fresh.login(account.login(), account.password()).statusCode());
+        assertEquals(200, fresh.login(account.login(), next).statusCode());
+    }
+
+    @Test void dailyReportCountsOnlyThisCommunityAndVisibleContent() throws Exception {
+        var author = communityAccount("Report author"); var voter = communityAccount("Report voter"); var outsider = communityAccount("Outsider");
+        UUID c = community(), other = community();
+        for (UUID each : List.of(c, other)) { join(each, author, "MEMBER"); join(each, voter, "MEMBER"); }
+        var json = bean(tools.jackson.databind.ObjectMapper.class); String report = "/api/communities/" + c + "/report";
+        assertEquals(404, outsider.browser().get(report).statusCode());
+        for (UUID each : List.of(c, c, c, other)) {
+            String posts = "/api/communities/" + each + "/posts";
+            String id = json.readTree(author.browser().jsonPost(posts, postPayload(UUID.randomUUID(), "Report post", "Body"), true).body()).get("id").asText();
+            assertEquals(200, voter.browser().jsonMethod("PUT", posts + "/" + id + "/vote", "{\"value\":1}", true).statusCode());
+        }
+        try (var db = admin()) {
+            execute(db, "update replica.community_post set status='HIDDEN' where id=(select id from replica.community_post where community_id=? order by id limit 1)", c);
+            execute(db, "update replica.community_post set created_at=now()-interval '2 days' where id=(select id from replica.community_post where community_id=? and status='ACTIVE' order by id limit 1)", c);
+        }
+        var data = json.readTree(voter.browser().get(report).body());
+        assertEquals(1, data.get("produced").asInt()); assertEquals(5, data.get("quota").asInt()); assertEquals(2, data.get("staff").asInt());
+        assertEquals(author.id().toString(), data.get("ranking").get(0).get("accountId").asText());
+        assertEquals(2, data.get("ranking").get(0).get("energy").asInt());
+        assertEquals(0, data.get("ranking").get(1).get("energy").asInt());
+    }
+
     @Test void avatarIsValidatedAndVisibleOnProfileAndPosts() throws Exception {
         var json = bean(tools.jackson.databind.ObjectMapper.class);
         var author = communityAccount("Avatar author"); var peer = communityAccount("Avatar peer");
@@ -735,6 +808,9 @@ class PersistenceIT {
         String posts = "/api/communities/" + c + "/posts";
         assertEquals(201, author.browser().jsonPost(posts, postPayload(UUID.randomUUID(), "Avatar post", "Body"), true).statusCode());
         assertEquals("3-0-1-0-2-4", json.readTree(peer.browser().get(posts).body()).get("posts").get(0).get("authorAvatar").asText());
+        String comments = posts + "/" + json.readTree(peer.browser().get(posts).body()).get("posts").get(0).get("id").asText() + "/comments";
+        assertEquals("3-0-1-0-2-4", json.readTree(author.browser().jsonPost(comments, "{\"body\":\"Reply\"}", true).body()).get("authorAvatar").asText());
+        assertEquals("3-0-1-0-2-4", json.readTree(peer.browser().get(comments).body()).get(0).get("authorAvatar").asText());
     }
 
     @Test void communityPostRetriesAreIdempotentAndInvalidContentIsRejected() throws Exception {

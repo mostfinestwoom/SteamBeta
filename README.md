@@ -9,7 +9,7 @@ Regresión del cliente con TestFX, Monocle y backend/PostgreSQL desechables:
 
 La prioridad es una comunidad universitaria independiente de registros académicos.
 Esta rama incluye registro JavaFX, comunidades, publicaciones, comentarios,
-reportes y moderación. Sigue [la guía del piloto](backend/PILOT-QUICKSTART.md)
+reportes, moderación, avatares y un informe diario por comunidad. Sigue [la guía del piloto](backend/PILOT-QUICKSTART.md)
 para ejecutar y comprobar el recorrido con cuentas de prueba. La biblioteca
 académica se conserva como módulo opcional.
 
@@ -160,6 +160,18 @@ No hay licencia propia seleccionada para el proyecto; el responsable debe decidi
 los términos de uso antes de una publicación pública. Se mantienen los avisos
 Apache del Maven Wrapper. No se incluyen credenciales, configuraciones IDE,
 JDKs, bases temporales, logs ni binarios de compilación.
+
+## Intro, tema e informe de la jornada
+
+- **Intro:** `Intro.java` dibuja el árbol con curvas de JavaFX, sin imágenes. El título, el lema y el aviso
+  son las tres constantes del principio del archivo. Un clic inicia la animación y otro la salta.
+- **Informe de la jornada:** cada publicación o comentario visible de hoy suma 1 a la cuota de la comunidad
+  (una por integrante, mínimo 5). El nivel de cada persona (I a V) sale de los votos útiles netos recibidos
+  en esa comunidad. Todo se calcula al consultarlo; no hay tablas nuevas ni puntos canjeables.
+- **Cuenta y comunidades:** se puede cambiar la contraseña, salir de una comunidad y abrirla o cerrarla.
+  Siempre debe quedar un administrador; si sale la última persona, la comunidad se archiva.
+
+Estas funciones necesitan la base en la versión V12 (`start-local.ps1 -Mode Migration`).
 
 ## Ejecutable portable para Windows
 

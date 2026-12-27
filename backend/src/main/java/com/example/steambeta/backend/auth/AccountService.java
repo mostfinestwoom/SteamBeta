@@ -18,6 +18,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class AccountService {
     public record Registration(String login, String password, String alias,
                                String declaredUniversity, String declaredCareer) {}
+    public record PasswordChange(String current, String replacement) {}
     public record Created(UUID accountId) {}
     public record Profile(UUID accountId, String alias, String declaredUniversity,
                           String declaredCareer, boolean institutionalIdentityVerified) {}
@@ -46,10 +47,8 @@ public class AccountService {
             throw invalidRegistration();
         }
         String login = request.login().strip().toLowerCase(Locale.ROOT);
-        int passwordBytes = request.password().getBytes(StandardCharsets.UTF_8).length;
         if (!login.matches("[a-z0-9][a-z0-9._@-]{2,79}")
-                || request.password().codePointCount(0, request.password().length()) < 12
-                || passwordBytes > 72) {
+                || !acceptable(request.password())) {
             throw invalidRegistration();
         }
         String alias = text(request.alias(), 2, 60);
@@ -63,6 +62,28 @@ public class AccountService {
         } catch (DuplicateKeyException duplicate) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "login_unavailable");
         }
+    }
+
+    // shortcut: las demás sesiones abiertas siguen válidas, añadir un SessionRegistry cuando haya servidor público.
+    @Transactional
+    public void changePassword(PasswordChange change) {
+        if (change == null || change.current() == null || change.replacement() == null || !acceptable(change.replacement())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid_password");
+        }
+        // El hash se borra del principal al iniciar sesión, así que se vuelve a leer.
+        String stored = jdbc.query("select password_hash from replica.lookup_access_account(?)",
+                        (rs, row) -> rs.getString(1), current().getUsername()).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        if (!passwords.matches(change.current(), stored)
+                || !Boolean.TRUE.equals(jdbc.queryForObject("select replica.change_password(?, ?, ?)", Boolean.class,
+                        current().accountId(), stored, passwords.encode(change.replacement())))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid_password");
+        }
+    }
+
+    private static boolean acceptable(String password) {
+        return password.codePointCount(0, password.length()) >= 12
+                && password.getBytes(StandardCharsets.UTF_8).length <= 72;
     }
 
     public Profile me() {

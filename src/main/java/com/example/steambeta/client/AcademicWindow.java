@@ -16,8 +16,10 @@ import java.time.format.DateTimeFormatter;
 import javafx.beans.property.SimpleObjectProperty;
 
 public final class AcademicWindow {
+    private static final String BRAND="SteamBeta";
     private final Stage stage;
     private final BorderPane root=new BorderPane();
+    private final StackPane layers=new StackPane(root);
     private final SessionScope scope=new SessionScope();
     private final ExecutorService workers=Executors.newFixedThreadPool(4,r->{var t=new Thread(r,"campus-http");t.setDaemon(true);return t;});
     private ApiClient api;
@@ -31,12 +33,20 @@ public final class AcademicWindow {
     private Button refresh;
     public AcademicWindow(Stage stage) { this.stage=stage; }
     public void open() {
-        stage.setTitle("Campus | Comunidad universitaria");
-        var scene=new Scene(root,1120,740);
+        stage.setTitle(BRAND+" | Comunidad universitaria");
+        var scene=new Scene(layers,1120,740);
         scene.getStylesheets().add(getClass().getResource("academic.css").toExternalForm());
         stage.setScene(scene);stage.setMinWidth(900);stage.setMinHeight(620);
         stage.setOnCloseRequest(event->{event.consume();closeWindow();});
         access("");stage.show();
+    }
+    /** Cubre la ventana con la intro; el acceso queda desactivado debajo hasta que empieza a desvanecerse. */
+    public void playIntro() {
+        if(layers.getChildren().size()>1)return;
+        root.setDisable(true);
+        var intro=new Intro(()->{root.setDisable(false);if(root.lookup("#loginIdentifier") instanceof TextField login)login.requestFocus();},
+                ()->layers.getChildren().setAll(root));
+        layers.getChildren().add(intro);intro.requestFocus();
     }
     private Label label(String text,String style) { var l=new Label(text);l.getStyleClass().add(style);l.setWrapText(true);return l; }
     private Button button(String text,String style) { var b=new Button(text);b.getStyleClass().add(style);return b; }
@@ -50,8 +60,10 @@ public final class AcademicWindow {
         if(subjects!=null){subjects.getItems().clear();subjects.getSelectionModel().clearSelection();}
         if(detail!=null)detail.getChildren().clear();
         root.setTop(null);root.setLeft(null);root.setBottom(null);
-        var intro=stack(label("Campus","brand"),label("Tu comunidad\nuniversitaria","display"),
-                label("Comparte dudas y conversa con tu grupo. No necesitas una matrícula verificada.","muted"));
+        // Botón temporal para probar la animación: borrar esta línea y su uso cuando ya no haga falta.
+        var replay=button("Repetir intro","secondary");replay.setId("replayIntro");replay.setOnAction(event->playIntro());
+        var intro=stack(Intro.emblem(72),label(BRAND,"brand"),label("Tu comunidad\nuniversitaria","display"),
+                label("Comparte dudas y conversa con tu grupo. No necesitas una matrícula verificada.","muted"),label(Intro.MOTTO,"motto"),replay);
         intro.getStyleClass().add("intro");intro.setPrefWidth(370);intro.setAlignment(Pos.CENTER_LEFT);
         var login=new TextField();login.setId("loginIdentifier");login.setPromptText("Identificador de acceso");login.setAccessibleText("Identificador de acceso");
         login.setText(presetLogin);
@@ -61,7 +73,7 @@ public final class AcademicWindow {
         createAccount.setOnAction(event->registration());
         var busy=new ProgressIndicator();busy.setPrefSize(24,24);busy.setVisible(false);busy.setManaged(false);
         accessStatus=label(message,"notice");accessStatus.setId("accessStatus");
-        var form=stack(label("Acceso","title"),label("Entra con tu cuenta de Campus.","muted"),
+        var form=stack(label("Acceso","title"),label("Entra con tu cuenta de "+BRAND+".","muted"),
                 label("Identificador de acceso","field-label"),login,label("Contraseña","field-label"),password,enter,createAccount,busy,accessStatus);
         form.setMaxWidth(420);form.setAlignment(Pos.CENTER_LEFT);
         var center=new HBox(intro,new StackPane(form));HBox.setHgrow(center.getChildren().get(1),Priority.ALWAYS);root.setCenter(center);
@@ -92,7 +104,7 @@ public final class AcademicWindow {
         var communityHome=button("Mis comunidades","secondary");
         communityHome.setOnAction(event->home());
         var spacer=new Region();HBox.setHgrow(spacer,Priority.ALWAYS);
-        var top=new HBox(20,label("Campus","brand"),label(identity.alias()+"\n"+identity.universityName(),"identity"),spacer,communityHome,logout);
+        var top=new HBox(20,label(BRAND,"brand"),label(identity.alias()+"\n"+identity.universityName(),"identity"),spacer,communityHome,logout);
         top.setAlignment(Pos.CENTER_LEFT);top.setPadding(new Insets(20,26,20,26));top.getStyleClass().add("topbar");root.setTop(top);
         subjects=new ListView<>();subjects.setId("subjectList");subjects.setAccessibleText("Mis materias");
         subjects.setCellFactory(list->new ListCell<>() {
@@ -202,9 +214,7 @@ public final class AcademicWindow {
         scroll.setFitToWidth(true);
         root.setCenter(scroll);
         submit.setOnAction(event -> {
-            if (alias.getText().strip().length() < 2 || login.getText().isBlank()
-                    || password.getText().codePointCount(0, password.getText().length()) < 12
-                    || password.getText().getBytes(StandardCharsets.UTF_8).length > 72) {
+            if (alias.getText().strip().length() < 2 || login.getText().isBlank() || !validPassword(password.getText())) {
                 status.setText("Escribe un alias, un identificador y una contraseña de 12 caracteres o más (máximo 72 bytes).");
                 return;
             }
@@ -261,7 +271,7 @@ public final class AcademicWindow {
         logout.setOnAction(event -> logout());
         var spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        var top = new HBox(16, label("Campus", "brand"), label(identity.alias(), "identity"), spacer);
+        var top = new HBox(16, label(BRAND, "brand"), label(identity.alias(), "identity"), spacer);
         var profile=button("Mi perfil","secondary");profile.setOnAction(e->openProfile(api.accountId(),true));top.getChildren().add(profile);
         if (identity.studentId() != null) {
             var academic = button("Biblioteca académica", "secondary");
@@ -407,6 +417,8 @@ public final class AcademicWindow {
             feed.getChildren().clear();loadPosts(community,feed,more,status,null,null,epoch,tagId,null);});
         search.textProperty().addListener((o,old,value)->{scope.select();more.setDisable(true);searchQuery=value.strip();delay.playFromStart();});
         order.setOnAction(e->{sortOrder="Puntuación".equals(order.getValue())?"score":"recent";feed.getChildren().clear();loadPosts(community,feed,more,status,null,null,epoch,tagId,null);});
+        var report=button("Informe de la jornada","secondary");report.setId("dailyReport");
+        report.setOnAction(e->openReport(community));heading.getChildren().add(report);
         if("ADMIN".equals(community.role())) {
             var admin=button("Administrar comunidad","secondary");
             admin.setOnAction(e->openAdministration(community));heading.getChildren().add(admin);
@@ -427,6 +439,14 @@ public final class AcademicWindow {
             moderation.setOnAction(event -> openModeration(community));
             heading.getChildren().add(moderation);
         }
+        var leave=button("Salir de la comunidad","secondary");leave.setId("leaveCommunity");
+        leave.setOnAction(e->{
+            if(!confirm("Salir de la comunidad","Dejarás de ver "+community.name()+". Tus publicaciones se conservan. Si eres la última persona, la comunidad se archivará."
+                    +" Si está cerrada, un administrador tendrá que volver a agregarte."))return;
+            leave.setDisable(true);
+            work(()->{current.leaveCommunity(community.id());return true;},ok->home(),error->{if(!expired(error)){leave.setDisable(false);messageDialog(message(error));}});
+        });
+        heading.getChildren().add(leave);
         var content = stack(heading, label(community.name(), "title"),
                 label(community.rules(), "muted"), notice, status, feed, more);
         HBox.setHgrow(search,Priority.ALWAYS);content.getChildren().add(3,new HBox(10,search,order));
@@ -590,7 +610,7 @@ public final class AcademicWindow {
     private VBox commentCard(ApiClient.Community community, ApiClient.Comment comment, Runnable reload) {
         var sessionApi = api;
         var card = new VBox(6);card.setId("comment-"+comment.id()); card.getStyleClass().add("comment-card");
-        card.getChildren().add(label(comment.authorAlias(), "muted"));
+        card.getChildren().add(new HBox(8, Avatar.draw(Avatar.decode(comment.authorAvatar(), comment.authorAccountId()), 32), label(comment.authorAlias(), "muted")));
         card.getChildren().add(label(comment.body() == null ? "Comentario eliminado u ocultado." : comment.body(), "post-body"));
         if ("ACTIVE".equals(comment.status()) && comment.authorAccountId().equals(sessionApi.accountId())) {
             var edit = button("Editar comentario", "secondary");
@@ -629,6 +649,59 @@ public final class AcademicWindow {
         themed(dialog).showAndWait().ifPresent(reason -> work(() -> { sessionApi.report(community.id(), type, id, reason); return true; }, ok -> messageDialog("Reporte enviado al equipo moderador."), err -> { if (!expired(err)) messageDialog(message(err)); }));
     }
 
+    private void openReport(ApiClient.Community community) {
+        scope.reset();var current=api;accountHeader();
+        var back=button("Volver a la comunidad","secondary");back.setOnAction(e->openCommunity(community,""));
+        var refreshReport=button("Actualizar informe","secondary");refreshReport.setOnAction(e->openReport(community));
+        var status=label("Cargando informe…","muted");status.setId("reportSummary");
+        var content=stack(new HBox(12,back,refreshReport),label("Informe de la jornada","title"),label(community.name(),"section-title"),status);
+        var scroll=new ScrollPane(content);scroll.setFitToWidth(true);root.setCenter(scroll);
+        work(()->current.report(community.id()),report->{
+            boolean met=report.produced()>=report.quota();
+            status.setText(met?"CUOTA CUMPLIDA. Buen trabajo, equipo.":"Faltan "+(report.quota()-report.produced())+" aportes para cumplir la cuota de hoy.");
+            var bar=new ProgressBar(Math.min(1,(double)report.produced()/report.quota()));bar.setMaxWidth(Double.MAX_VALUE);
+            bar.setAccessibleText("Cuota de energía: "+report.produced()+" de "+report.quota());
+            content.getChildren().addAll(label("ENERGÍA "+report.produced()+" / "+report.quota(),"progress-number"),bar,
+                    label("Cada publicación o comentario de hoy suma 1. La cuota es una por integrante ("+report.staff()+"), con un mínimo de 5.","muted"),
+                    label("Personal destacado","section-title"),
+                    label("El nivel depende de los votos útiles netos recibidos aquí: II con 3, III con 10, IV con 25 y V con 50.","muted"));
+            for(var employee:report.ranking()){
+                boolean me=employee.accountId().equals(current.accountId());
+                var profile=button("Ver perfil","secondary");profile.setOnAction(e->openProfile(employee.accountId(),me));
+                var spacer=new Region();HBox.setHgrow(spacer,Priority.ALWAYS);
+                var row=new HBox(16,label("#"+employee.place(),"rank"),Avatar.draw(Avatar.decode(employee.avatar(),employee.accountId()),64),
+                        new VBox(4,label(employee.alias()+(me?" (tú)":""),"activity-name"),
+                                label("NIVEL "+new String[]{"I","II","III","IV","V"}[employee.level()-1]+" · Energía "+employee.energy(),"employee-level")),spacer,profile);
+                row.setId("employee-"+employee.accountId());row.getStyleClass().add("activity");content.getChildren().add(row);
+            }
+        },error->{if(!expired(error))status.setText(message(error));});
+    }
+    private void changePassword() {
+        scope.reset();var current=api;accountHeader();
+        var old=new PasswordField();old.setId("currentPassword");old.setPromptText("Contraseña actual");
+        var fresh=new PasswordField();fresh.setId("newPassword");fresh.setPromptText("Contraseña nueva (mínimo 12 caracteres)");
+        var repeat=new PasswordField();repeat.setId("repeatPassword");repeat.setPromptText("Repite la contraseña nueva");
+        var status=label("","error");status.setId("passwordStatus");
+        var save=button("Cambiar contraseña","primary");save.setId("savePassword");
+        var cancel=button("Cancelar","secondary");cancel.setOnAction(e->openProfile(current.accountId(),true));
+        save.setOnAction(e->{
+            String before=old.getText(),after=fresh.getText();
+            if(!validPassword(after)){status.setText("La contraseña nueva necesita 12 caracteres o más (máximo 72 bytes).");return;}
+            if(!after.equals(repeat.getText())){status.setText("Las contraseñas nuevas no coinciden.");return;}
+            save.setDisable(true);
+            work(()->{current.changePassword(before,after);return true;},ok->{openProfile(current.accountId(),true);messageDialog("Contraseña cambiada. Úsala la próxima vez que entres.");},error->{
+                if(expired(error))return;
+                save.setDisable(false);
+                status.setText(error instanceof ApiClient.Failure failure&&failure.status()==400?"La contraseña actual no es correcta.":message(error));
+            });
+        });
+        var form=stack(label("Cambiar contraseña","title"),label("Contraseña actual","field-label"),old,label("Contraseña nueva","field-label"),fresh,repeat,new HBox(12,save,cancel),status);
+        form.setMaxWidth(540);
+        root.setCenter(new StackPane(form));
+    }
+    private static boolean validPassword(String value) {
+        return value.codePointCount(0,value.length())>=12&&value.getBytes(StandardCharsets.UTF_8).length<=72;
+    }
     private void openProfile(String accountId,boolean own) {
         scope.reset();var current=api;accountHeader();var back=button("Mis comunidades","secondary");back.setOnAction(e->home());
         var status=label("Cargando perfil…","muted");status.setId("profileStatus");var content=stack(back,label("Perfil","title"),status);
@@ -637,7 +710,8 @@ public final class AcademicWindow {
         work(()->own?current.editableProfile():current.publicProfile(accountId),profile->{
             status.setText("Universidad y carrera declaradas; identidad institucional no verificada.");
             int[] avatar=Avatar.decode(profile.avatar(),accountId);content.getChildren().add(Avatar.draw(avatar,140));
-            if(own){var credential=button("Editar credencial","secondary");credential.setId("editCredential");credential.setOnAction(e->editCredential(avatar));content.getChildren().add(credential);}
+            if(own){var credential=button("Editar credencial","secondary");credential.setId("editCredential");credential.setOnAction(e->editCredential(avatar));
+                var security=button("Cambiar contraseña","secondary");security.setId("changePassword");security.setOnAction(e->changePassword());content.getChildren().add(new HBox(12,credential,security));}
             var alias=new TextField(profile.alias());alias.setId("profileAlias");var description=new TextArea(profile.description());description.setId("profileDescription");description.setWrapText(true);description.setPrefRowCount(3);
             var university=new TextField(profile.declaredUniversity());university.setId("profileUniversity");var career=new TextField(profile.declaredCareer());career.setId("profileCareer");
             if(own){content.getChildren().addAll(label("Alias (2–60 caracteres)","field-label"),alias,label("Descripción (hasta 300)","field-label"),description,
@@ -703,10 +777,11 @@ public final class AcademicWindow {
             var name=new TextField(data.community().name());name.setId("adminName");var description=new TextArea(data.community().description());description.setId("adminDescription");description.setPrefRowCount(2);
             var rules=new TextArea(data.community().rules());rules.setId("adminRules");rules.setWrapText(true);rules.setPrefRowCount(3);
             var offering=new TextField(data.offeringId());offering.setPromptText("ID de edición académica local (opcional)");
+            var open=new CheckBox("Abierta: cualquier cuenta puede encontrarla y unirse");open.setId("adminOpen");open.setSelected(data.community().open());
             var save=button("Guardar datos y reglas","primary");
-            save.setOnAction(e->{save.setDisable(true);work(()->{current.settings(community.id(),name.getText(),description.getText(),rules.getText(),data.community().version(),offering.getText());return true;},ok->home(),error->{save.setDisable(false);if(!expired(error))status.setText(message(error));});});
+            save.setOnAction(e->{save.setDisable(true);work(()->{current.settings(community.id(),name.getText(),description.getText(),rules.getText(),data.community().version(),offering.getText(),open.isSelected());return true;},ok->home(),error->{save.setDisable(false);if(!expired(error))status.setText(message(error));});});
             content.getChildren().addAll(label("Nombre","field-label"),name,label("Descripción","field-label"),description,
-                    label("Reglas","field-label"),rules,label("Vínculo académico opcional","field-label"),offering,save);
+                    label("Reglas","field-label"),rules,label("Vínculo académico opcional","field-label"),offering,open,save);
             var members=new ListView<ApiClient.Member>();members.setId("adminMembers");members.setPrefHeight(220);
             members.getItems().setAll(data.members());members.setCellFactory(list->new ListCell<>(){
                 @Override protected void updateItem(ApiClient.Member item,boolean empty){super.updateItem(item,empty);setText(empty||item==null?null:item.alias()+" · "+spanish(item.role())+" · "+spanish(item.state()));setGraphic(null);}
@@ -819,7 +894,7 @@ public final class AcademicWindow {
         var alert = new Alert(Alert.AlertType.CONFIRMATION, message, ButtonType.CANCEL, ButtonType.OK);
         alert.setTitle(title); alert.setHeaderText(null); return themed(alert).showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
     }
-    private void messageDialog(String message) { var alert = new Alert(Alert.AlertType.INFORMATION, message, ButtonType.OK); alert.setTitle("Campus"); alert.setHeaderText(null); themed(alert).showAndWait(); }
+    private void messageDialog(String message) { var alert = new Alert(Alert.AlertType.INFORMATION, message, ButtonType.OK); alert.setTitle(BRAND); alert.setHeaderText(null); themed(alert).showAndWait(); }
     private String editText(String title, String prompt, String original) {
         var dialog = new Dialog<String>(); dialog.setTitle(title); dialog.setHeaderText(prompt);
         var save = new ButtonType("Guardar", ButtonBar.ButtonData.OK_DONE);
@@ -837,7 +912,7 @@ public final class AcademicWindow {
                 case 403 -> "No se pudo validar la solicitud. Cierra sesión y vuelve a entrar.";
                 case 404 -> "No tienes acceso a este espacio o tu permiso ha cambiado. Vuelve a Mis comunidades.";
                 case 409 -> switch(failure.code()==null?"":failure.code()) {
-                    case "last_administrator" -> "Debe quedar al menos un administrador activo. Asigna otro antes de retirar este rol.";
+                    case "last_administrator" -> "Debe quedar al menos un administrador activo. Asigna otro antes de salir o de retirar este rol.";
                     case "stale_community" -> "Otro administrador actualizó la comunidad. Vuelve a abrirla para cargar la versión actual.";
                     case "stale_profile" -> "El perfil cambió en otra ventana. Vuelve a abrir Mi perfil para cargar la versión actual.";
                     case "tag_name_conflict" -> "Ya existe una etiqueta con ese nombre, incluso si está retirada.";

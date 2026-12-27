@@ -31,6 +31,10 @@ public class CommunityController {
     @PutMapping("/api/communities/{communityId}/membership")
     public CommunityService.Community join(@PathVariable UUID communityId) { return community.join(communityId); }
 
+    @DeleteMapping("/api/communities/{communityId}/membership")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void leave(@PathVariable UUID communityId) { community.leave(communityId); }
+
     @GetMapping("/api/communities/{communityId}/posts")
     public CommunityService.Page posts(@PathVariable UUID communityId,
                                       @RequestParam(required = false) Instant beforeTime,

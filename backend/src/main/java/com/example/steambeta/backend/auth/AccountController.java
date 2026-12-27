@@ -17,6 +17,12 @@ public class AccountController {
         return accounts.register(registration);
     }
 
+    @PutMapping("/api/account/password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void password(@RequestBody AccountService.PasswordChange change) {
+        accounts.changePassword(change);
+    }
+
     @GetMapping("/api/account")
     public AccountService.Profile me() {
         return accounts.me();

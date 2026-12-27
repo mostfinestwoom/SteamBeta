@@ -13,7 +13,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 @Transactional
 public class CommunityAdminService {
-    public record Settings(String name,String description,String rules,Long version,UUID offeringId) {}
+    public record Settings(String name,String description,String rules,Long version,UUID offeringId,Boolean open) {}
     public record Member(UUID accountId,String login,String role,String state) {}
     public record Tag(UUID id,String name,Boolean active) {}
     public record Tags(java.util.List<UUID> tagIds) {}
@@ -30,10 +30,14 @@ public class CommunityAdminService {
     public JsonNode administration(UUID community) { return read("select replica.community_administration(?,?)",community); }
     public JsonNode tags(UUID community) { return read("select replica.community_tags(?,?)",community); }
     public JsonNode context(UUID community) { return read("select replica.community_context(?,?)",community); }
+    public JsonNode report(UUID community) { return read("select replica.community_report(?,?)",community); }
     public void settings(UUID community,Settings value) {
         if(value==null)throw bad();
         jdbc.queryForObject("select replica.update_community(?,?,?,?,?,?,?)",Object.class,accounts.current().accountId(),
                 community,value.name(),value.description(),value.rules(),value.version(),value.offeringId());
+        // Un cliente anterior no envía "open": en ese caso se conserva el valor guardado.
+        if(value.open()!=null)jdbc.queryForObject("select replica.set_community_open(?,?,?)",Object.class,
+                accounts.current().accountId(),community,value.open());
     }
     public void member(UUID community,Member value) {
         if(value==null)throw bad();

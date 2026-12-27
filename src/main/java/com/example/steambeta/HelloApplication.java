@@ -7,6 +7,8 @@ import com.example.steambeta.client.AcademicWindow;
 public class HelloApplication extends Application {
     @Override
     public void start(Stage stage) {
-        new AcademicWindow(stage).open();
+        var window = new AcademicWindow(stage);
+        window.open();
+        window.playIntro();
     }
 }

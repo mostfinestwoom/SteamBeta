@@ -23,14 +23,20 @@ public final class ApiClient {
     public record OpenCommunity(String id,String name,String description,String rules,long members) {}
     public record Tag(String id,String name,boolean active) { @Override public String toString(){return name;} }
     public record Member(String accountId,String alias,String role,String state) {}
-    public record Settings(String id,String name,String description,String rules,long version) {}
+    public record Settings(String id,String name,String description,String rules,long version,boolean open) {}
     public record Administration(Settings community,List<Member> members,List<Tag> tags,String offeringId) {}
+    /** Energía: votos útiles netos recibidos en esta comunidad. El nivel (I a V) se deriva de ella. */
+    public record Employee(int place,String accountId,String alias,String avatar,long energy) {
+        static final long[] LEVELS={0,3,10,25,50};
+        public int level() { int level=1;while(level<LEVELS.length&&energy>=LEVELS[level])level++;return level; }
+    }
+    public record DailyReport(long produced,long quota,long staff,List<Employee> ranking) {}
     public record AcademicContext(String subjectId,String subjectName,String offeringId,String termCode,String sectionCode) {}
     public record Post(String id,String communityId,String authorAccountId,String authorAlias,
                        String title,String body,String createdAt,String status,long commentCount,long score,int myVote,String authorAvatar) {}
     public record PostPage(List<Post> posts,String nextBeforeTime,String nextBeforeId,Long nextBeforeScore) {}
     public record VoteResult(long score,int myVote) {}
-    public record Comment(String id,String postId,String authorAccountId,String authorAlias,String body,String status,String createdAt,String updatedAt) {}
+    public record Comment(String id,String postId,String authorAccountId,String authorAlias,String body,String status,String createdAt,String updatedAt,String authorAvatar) {}
     public record Report(String id,String postId,String commentId,String reason,String reporterAlias,String createdAt,String contentAuthorAlias,String content,String contentStatus,String status) {}
     public record ReportPage(List<Report> items,boolean hasMore,String nextTime,String nextId) {}
     private record Csrf(String headerName,String token) {}
@@ -108,6 +114,15 @@ public final class ApiClient {
     public Community joinCommunity(String id) throws Exception {
         return json.fromJson(request("/api/communities/"+UUID.fromString(id)+"/membership",null,"application/json","PUT"),Community.class);
     }
+    public void leaveCommunity(String id) throws Exception {
+        request("/api/communities/"+UUID.fromString(id)+"/membership",null,"application/json","DELETE");
+    }
+    public DailyReport report(String id) throws Exception {
+        return json.fromJson(request("/api/communities/"+UUID.fromString(id)+"/report",null),DailyReport.class);
+    }
+    public void changePassword(String current,String replacement) throws Exception {
+        request("/api/account/password",json.toJson(Map.of("current",current,"replacement",replacement)),"application/json","PUT");
+    }
     public void saveAvatar(String avatar) throws Exception {
         request("/api/account/avatar",json.toJson(Map.of("avatar",avatar)),"application/json","PUT");
     }
@@ -156,8 +171,8 @@ public final class ApiClient {
     public List<Tag> tags(String id) throws Exception { return List.of(json.fromJson(request("/api/communities/"+UUID.fromString(id)+"/tags",null),Tag[].class)); }
     public AcademicContext context(String id) throws Exception {return json.fromJson(request("/api/communities/"+UUID.fromString(id)+"/context",null),AcademicContext.class);}
     public Administration administration(String id) throws Exception {return json.fromJson(request("/api/communities/"+UUID.fromString(id)+"/administration",null),Administration.class);}
-    public void settings(String id,String name,String description,String rules,long version,String offeringId) throws Exception {
-        var data=new LinkedHashMap<String,Object>();data.put("name",name);data.put("description",description);data.put("rules",rules);data.put("version",version);
+    public void settings(String id,String name,String description,String rules,long version,String offeringId,boolean open) throws Exception {
+        var data=new LinkedHashMap<String,Object>();data.put("name",name);data.put("description",description);data.put("rules",rules);data.put("version",version);data.put("open",open);
         data.put("offeringId",offeringId==null||offeringId.isBlank()?null:UUID.fromString(offeringId));
         request("/api/communities/"+UUID.fromString(id),json.toJson(data),"application/json","PUT");
     }
