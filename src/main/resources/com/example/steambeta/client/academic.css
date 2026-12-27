@@ -18,6 +18,11 @@
 .secondary { -fx-background-color: #294457; -fx-text-fill: #eff6fa; }
 .secondary:hover { -fx-background-color: #385b70; }
 .error { -fx-text-fill: #ffb3a8; }
+.notice { -fx-text-fill: #81d6e8; }
+HBox { -fx-alignment: center-left; }
+.combo-box { -fx-background-color: #294457; -fx-background-radius: 4; -fx-padding: 5 4; }
+.combo-box:focused { -fx-border-color: #eff6fa; -fx-border-width: 2; -fx-border-radius: 4; }
+.combo-box > .list-cell { -fx-background-color: transparent; -fx-border-color: transparent; }
 .list-view { -fx-background-color: transparent; -fx-border-color: transparent; -fx-padding: 0; }
 .list-cell { -fx-background-color: #0f1d28; -fx-padding: 2 4; -fx-border-width: 0 0 0 3; -fx-border-color: transparent; }
 .list-cell:filled:hover { -fx-background-color: #203848; }
@@ -29,9 +34,9 @@
 .progress-bar .track { -fx-background-color: #294457; -fx-background-radius: 3; }
 .progress-bar .bar { -fx-background-color: #71cadd; -fx-background-radius: 3; -fx-background-insets: 0; }
 .scroll-pane, .scroll-pane > .viewport { -fx-background-color: #142330; -fx-border-color: transparent; }
-.activity { -fx-background-color: #1c3041; -fx-border-color: #334a5a; -fx-border-width: 0 0 1 0; }
+.activity { -fx-padding: 16 20; -fx-background-color: #1c3041; -fx-border-color: #334a5a; -fx-border-width: 0 0 1 0; }
 .comment-card { -fx-background-color: #142330; -fx-border-color: #334a5a; -fx-border-radius: 4; -fx-padding: 12; }
 .activity-name { -fx-font-size: 15px; }
-.text-area { -fx-text-fill: #eff6fa; -fx-control-inner-background: #0f1d28; -fx-border-color: #536c7d; }
+.text-area { -fx-prompt-text-fill: #a2b7c6; -fx-text-fill: #eff6fa; -fx-control-inner-background: #0f1d28; -fx-border-color: #536c7d; }
 .text-area .content { -fx-background-color: #0f1d28; }
 .post-body { -fx-font-size: 15px; -fx-line-spacing: 3px; }

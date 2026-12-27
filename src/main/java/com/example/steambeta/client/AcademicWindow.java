@@ -23,7 +23,7 @@ public final class AcademicWindow {
     private ApiClient api;
     private ApiClient.Identity identity;
     private boolean closing;
-    private String discoveryCommunity,searchQuery="",sortOrder="recent";
+    private String discoveryCommunity,searchQuery="",sortOrder="recent",activeTag;
     private ListView<ApiClient.Subject> subjects;
     private VBox detail;
     private Label libraryStatus;
@@ -60,15 +60,15 @@ public final class AcademicWindow {
         var createAccount=button("Crear una cuenta","secondary");createAccount.setId("openRegistration");
         createAccount.setOnAction(event->registration());
         var busy=new ProgressIndicator();busy.setPrefSize(24,24);busy.setVisible(false);busy.setManaged(false);
-        accessStatus=label(message,"error");accessStatus.setId("accessStatus");
+        accessStatus=label(message,"notice");accessStatus.setId("accessStatus");
         var form=stack(label("Acceso","title"),label("Entra con tu cuenta de Campus.","muted"),
                 label("Identificador de acceso","field-label"),login,label("Contraseña","field-label"),password,enter,createAccount,busy,accessStatus);
         form.setMaxWidth(420);form.setAlignment(Pos.CENTER_LEFT);
         var center=new HBox(intro,new StackPane(form));HBox.setHgrow(center.getChildren().get(1),Priority.ALWAYS);root.setCenter(center);
         enter.setOnAction(event->{
-            if(login.getText().isBlank() || password.getText().isEmpty()){accessStatus.setText("Escribe tu identificador y contraseña.");return;}
+            if(login.getText().isBlank() || password.getText().isEmpty()){accessError("Escribe tu identificador y contraseña.");return;}
             long epoch=scope.reset(); final ApiClient attempt;
-            try {attempt=new ApiClient();}catch(Exception error){accessStatus.setText("Revisa la dirección configurada del backend.");return;}
+            try {attempt=new ApiClient();}catch(Exception error){accessError("Revisa la dirección configurada del backend.");return;}
             String identifier=login.getText(),secret=password.getText();password.clear();
             enter.setDisable(true);createAccount.setDisable(true);login.setDisable(true);password.setDisable(true);busy.setManaged(true);busy.setVisible(true);accessStatus.setText("");
             work(()->attempt.login(identifier,secret),signedIdentity->{
@@ -77,13 +77,14 @@ public final class AcademicWindow {
             },error->{
                 if(!scope.current(epoch))return;
                 attempt.clear();enter.setDisable(false);createAccount.setDisable(false);login.setDisable(false);password.setDisable(false);busy.setVisible(false);busy.setManaged(false);
-                accessStatus.setText(error instanceof ApiClient.Failure failure && failure.status()==401
+                accessError(error instanceof ApiClient.Failure failure && failure.status()==401
                         ?"Identificador o contraseña incorrectos.":"No se pudo iniciar sesión. Comprueba el backend y vuelve a intentarlo.");
                 password.requestFocus();
             });
         });
         Platform.runLater(login::requestFocus);
     }
+    private void accessError(String text) { accessStatus.getStyleClass().setAll("label","error");accessStatus.setText(text); }
     private void library(ApiClient.Identity identity) {
         root.setBottom(null);
         var logout=button("Cerrar sesión","secondary");logout.setId("logoutButton");
@@ -322,6 +323,7 @@ public final class AcademicWindow {
     }
     private void openCommunity(ApiClient.Community community, String notification,String tagId) {
         if(!community.id().equals(discoveryCommunity)){discoveryCommunity=community.id();searchQuery="";sortOrder="recent";}
+        activeTag=tagId;
         long epoch = scope.reset();
         var current = api;
         accountHeader();
@@ -331,11 +333,13 @@ public final class AcademicWindow {
         refreshPosts.setOnAction(event -> openCommunity(community, "",tagId));
         var feed = new VBox(14);
         feed.setId("postList");
-        var status = label(notification.isEmpty() ? "Cargando publicaciones…" : notification, "muted");
+        var status = label("Cargando publicaciones…", "muted");
         status.setId("postStatus");
+        var notice = label(notification, "notice");
+        notice.setManaged(!notification.isEmpty());
         var more = button("Más antiguas", "secondary");
         more.setId("olderPosts");
-        var heading = new HBox(12, back, refreshPosts);
+        var heading = new FlowPane(12, 12, back, refreshPosts);
         var search=new TextField(searchQuery);search.setId("postSearch");search.setPromptText("Buscar título o contenido (máximo 200 caracteres)");
         var order=new ComboBox<String>();order.setId("postOrder");order.getItems().addAll("Recientes","Puntuación");order.setValue("score".equals(sortOrder)?"Puntuación":"Recientes");
         var delay=new javafx.animation.PauseTransition(javafx.util.Duration.millis(350));
@@ -365,8 +369,8 @@ public final class AcademicWindow {
             heading.getChildren().add(moderation);
         }
         var content = stack(heading, label(community.name(), "title"),
-                label(community.rules(), "muted"), status, feed, more);
-        content.getChildren().add(3,new HBox(10,search,order));
+                label(community.rules(), "muted"), notice, status, feed, more);
+        HBox.setHgrow(search,Priority.ALWAYS);content.getChildren().add(3,new HBox(10,search,order));
         var academicContext=label("","muted");academicContext.setManaged(false);
         content.getChildren().add(2,academicContext);
         work(()->current.context(community.id()),context->{if(context!=null){academicContext.setText(context.subjectName()+" · "+context.termCode()+" · "+context.sectionCode());academicContext.setManaged(true);}},error->{if(!expired(error))status.setText(message(error));});
@@ -408,7 +412,9 @@ public final class AcademicWindow {
             publish.setDisable(true);
             publishStatus.setText("Publicando…");
             work(() -> current.createPost(community.id(), requestKey, requestedTitle, requestedBody,tagId), created -> {
-                if (scope.current(epoch)) openCommunity(community, "Publicación guardada.",tagId);
+                if (!scope.current(epoch)) return;
+                searchQuery=""; // una búsqueda activa podría ocultar lo recién publicado
+                openCommunity(community, "Publicación guardada.",tagId);
             }, error -> {
                 if (!scope.current(epoch) || expired(error)) return;
                 title.setDisable(false);
@@ -430,7 +436,9 @@ public final class AcademicWindow {
             if (!scope.current(epoch,request)) return;
             if (beforeTime == null) feed.getChildren().clear();
             if (page.posts().isEmpty() && beforeTime == null) {
-                status.setText("Aún no hay publicaciones. Puedes compartir la primera duda.");
+                status.setText(!query.isEmpty() ? "Ninguna publicación coincide con la búsqueda."
+                        : tagId != null ? "Aún no hay publicaciones con esta etiqueta."
+                        : "Aún no hay publicaciones. Puedes compartir la primera duda.");
             } else {
                 status.setText("score".equals(ordering)?"Orden por puntuación actual; los votos pueden mover publicaciones entre páginas.":"Publicaciones de más recientes a más antiguas.");
             }
@@ -481,7 +489,7 @@ public final class AcademicWindow {
             tag.setOnAction(e->work(()->sessionApi.tags(community.id()),tags->{
                 var choices=new java.util.ArrayList<ApiClient.Tag>();choices.add(new ApiClient.Tag(null,"Sin etiquetas",true));choices.addAll(tags);
                 var dialog=new ChoiceDialog<>(choices.getFirst(),choices);dialog.setTitle("Etiqueta de publicación");dialog.setHeaderText("Reemplazar etiquetas por la selección");
-                dialog.showAndWait().ifPresent(selected->work(()->{sessionApi.assignTag(community.id(),post.id(),selected.id());return true;},ok->reloadCommunity(community,epoch),error->{if(!expired(error))messageDialog(message(error));}));
+                themed(dialog).showAndWait().ifPresent(selected->work(()->{sessionApi.assignTag(community.id(),post.id(),selected.id());return true;},ok->reloadCommunity(community,epoch),error->{if(!expired(error))messageDialog(message(error));}));
             },error->{if(!expired(error))messageDialog(message(error));}));actions.getChildren().add(tag);
             var edit = button("Editar", "secondary"); edit.setOnAction(e -> editPost(community, post, epoch)); actions.getChildren().add(edit);
             var delete = button("Eliminar", "secondary"); delete.setOnAction(e -> deletePost(community, post, epoch)); actions.getChildren().add(delete);
@@ -494,39 +502,32 @@ public final class AcademicWindow {
         comments.setId("comments-" + post.id());
         comments.getChildren().add(label("Cargando comentarios…", "muted"));
         card.getChildren().add(comments);
-        work(() -> sessionApi.comments(community.id(), post.id()), rows -> {
-            if (!scope.current(epoch)) return;
-            comments.getChildren().clear();
-            comments.getChildren().add(label("Comentarios", "field-label"));
-            for (var comment : rows) comments.getChildren().add(commentCard(community, comment, epoch));
-            if ("ACTIVE".equals(post.status())) {
-                var input = new TextField(); input.setId("commentInput-"+post.id());input.setPromptText("Escribe un comentario (hasta 5 000 caracteres)");
-                var submit = button("Comentar", "primary");submit.setId("commentSubmit-"+post.id()); var state = label("", "error");
-                submit.setOnAction(e -> {
-                    String body = input.getText().strip();
-                    if (body.isEmpty() || body.codePointCount(0, body.length()) > 5000) { state.setText("El comentario debe tener entre 1 y 5 000 caracteres."); return; }
-                    submit.setDisable(true); state.setText("Enviando…");
-                    work(() -> sessionApi.comment(community.id(), post.id(), body), created -> {
-                        if (!scope.current(epoch)) return;
-                        if (scope.current(epoch)) openCommunity(community, "Comentario publicado.");
-                    }, error -> { if (scope.current(epoch) && !expired(error)) { submit.setDisable(false); state.setText(message(error)); } });
-                });
-                comments.getChildren().addAll(input, new HBox(8, submit, state));
-            }
-        }, error -> { if (scope.current(epoch) && !expired(error)) comments.getChildren().setAll(label(message(error), "error")); });
+        loadComments(community, post, comments, epoch);
         return card;
     }
 
-    private void loadComments(ApiClient.Community community, ApiClient.Post post, VBox container, long epoch) {
+    private void loadComments(ApiClient.Community community, ApiClient.Post post, VBox comments, long epoch) {
         var sessionApi = api;
+        // Solo se recarga esta conversación: se conservan el filtro, la página y la posición del feed.
+        Runnable reload = () -> { if (scope.current(epoch)) loadComments(community, post, comments, epoch); };
         work(() -> sessionApi.comments(community.id(), post.id()), rows -> {
-            if (!scope.current(epoch)) return;
-            container.getChildren().clear(); container.getChildren().add(label("Comentarios", "field-label"));
-            for (var comment : rows) container.getChildren().add(commentCard(community, comment, epoch));
-        }, error -> { if (scope.current(epoch) && !expired(error)) container.getChildren().setAll(label(message(error), "error")); });
+            comments.getChildren().setAll(label("Comentarios", "field-label"));
+            for (var comment : rows) comments.getChildren().add(commentCard(community, comment, reload));
+            if (!"ACTIVE".equals(post.status())) return;
+            var input = new TextField(); input.setId("commentInput-"+post.id());input.setPromptText("Escribe un comentario (hasta 5 000 caracteres)");
+            var submit = button("Comentar", "primary");submit.setId("commentSubmit-"+post.id()); var state = label("", "error");
+            submit.setOnAction(e -> {
+                String body = input.getText().strip();
+                if (body.isEmpty() || body.codePointCount(0, body.length()) > 5000) { state.setText("El comentario debe tener entre 1 y 5 000 caracteres."); return; }
+                submit.setDisable(true); state.setText("Enviando…");
+                work(() -> sessionApi.comment(community.id(), post.id(), body), created -> reload.run(),
+                        error -> { if (!expired(error)) { submit.setDisable(false); state.setText(message(error)); } });
+            });
+            comments.getChildren().addAll(input, new HBox(8, submit, state));
+        }, error -> { if (!expired(error)) comments.getChildren().setAll(label(message(error), "error")); });
     }
 
-    private VBox commentCard(ApiClient.Community community, ApiClient.Comment comment, long epoch) {
+    private VBox commentCard(ApiClient.Community community, ApiClient.Comment comment, Runnable reload) {
         var sessionApi = api;
         var card = new VBox(6);card.setId("comment-"+comment.id()); card.getStyleClass().add("comment-card");
         card.getChildren().add(label(comment.authorAlias(), "muted"));
@@ -535,10 +536,10 @@ public final class AcademicWindow {
             var edit = button("Editar comentario", "secondary");
             edit.setOnAction(e -> {
                 var value = editText("Editar comentario", "Actualiza tu comentario", comment.body());
-                if (value != null) work(() -> { sessionApi.editComment(community.id(), comment.id(), value); return true; }, ok -> reloadCommunity(community, epoch), err -> { if (!expired(err)) messageDialog(message(err)); });
+                if (value != null) work(() -> { sessionApi.editComment(community.id(), comment.id(), value); return true; }, ok -> reload.run(), err -> { if (!expired(err)) messageDialog(message(err)); });
             });
             var delete = button("Eliminar comentario", "secondary"); delete.setOnAction(e -> {
-                if (confirm("Eliminar comentario", "Se borrará el texto y quedará el marcador.")) work(() -> { sessionApi.deleteComment(community.id(), comment.id()); return true; }, ok -> reloadCommunity(community, epoch), err -> { if (!expired(err)) messageDialog(message(err)); });
+                if (confirm("Eliminar comentario", "Se borrará el texto y quedará el marcador.")) work(() -> { sessionApi.deleteComment(community.id(), comment.id()); return true; }, ok -> reload.run(), err -> { if (!expired(err)) messageDialog(message(err)); });
             });
             card.getChildren().addAll(edit, delete);
         } else if ("ACTIVE".equals(comment.status())) {
@@ -550,7 +551,7 @@ public final class AcademicWindow {
     private void editPost(ApiClient.Community community, ApiClient.Post post, long epoch) {
         var sessionApi = api;
         var title = new TextInputDialog(post.title()); title.setTitle("Editar publicación"); title.setHeaderText("Nuevo título");
-        title.showAndWait().ifPresent(newTitle -> {
+        themed(title).showAndWait().ifPresent(newTitle -> {
             String newBody = editText("Editar publicación", "Nuevo contenido", post.body());
             if (newBody != null) work(() -> { sessionApi.editPost(community.id(), post.id(), newTitle, newBody); return true; }, ok -> reloadCommunity(community, epoch), err -> { if (!expired(err)) messageDialog(message(err)); });
         });
@@ -565,7 +566,7 @@ public final class AcademicWindow {
     private void reportContent(ApiClient.Community community, String type, String id) {
         var sessionApi = api;
         var dialog = new TextInputDialog(); dialog.setTitle("Reportar contenido"); dialog.setHeaderText("Explica brevemente el motivo (3–1 000 caracteres)");
-        dialog.showAndWait().ifPresent(reason -> work(() -> { sessionApi.report(community.id(), type, id, reason); return true; }, ok -> messageDialog("Reporte enviado al equipo moderador."), err -> { if (!expired(err)) messageDialog(message(err)); }));
+        themed(dialog).showAndWait().ifPresent(reason -> work(() -> { sessionApi.report(community.id(), type, id, reason); return true; }, ok -> messageDialog("Reporte enviado al equipo moderador."), err -> { if (!expired(err)) messageDialog(message(err)); }));
     }
 
     private void openProfile(String accountId,boolean own) {
@@ -614,11 +615,11 @@ public final class AcademicWindow {
                     label("Reglas","field-label"),rules,label("Vínculo académico opcional","field-label"),offering,save);
             var members=new ListView<ApiClient.Member>();members.setId("adminMembers");members.setPrefHeight(220);
             members.getItems().setAll(data.members());members.setCellFactory(list->new ListCell<>(){
-                @Override protected void updateItem(ApiClient.Member item,boolean empty){super.updateItem(item,empty);setText(empty||item==null?null:item.alias()+" · "+item.role()+" · "+item.state());setGraphic(null);}
+                @Override protected void updateItem(ApiClient.Member item,boolean empty){super.updateItem(item,empty);setText(empty||item==null?null:item.alias()+" · "+spanish(item.role())+" · "+spanish(item.state()));setGraphic(null);}
             });
             var login=new TextField();login.setPromptText("Login existente para incorporar una cuenta");
-            var role=new ComboBox<String>();role.setId("memberRole");role.getItems().addAll("MEMBER","MODERATOR","ADMIN");role.setValue("MEMBER");
-            var state=new ComboBox<String>();state.setId("memberState");state.getItems().addAll("ACTIVE","REMOVED","SUSPENDED");state.setValue("ACTIVE");
+            var role=new ComboBox<String>();role.setId("memberRole");role.getItems().addAll("MEMBER","MODERATOR","ADMIN");role.setValue("MEMBER");spanish(role);
+            var state=new ComboBox<String>();state.setId("memberState");state.getItems().addAll("ACTIVE","REMOVED","SUSPENDED");state.setValue("ACTIVE");spanish(state);
             members.getSelectionModel().selectedItemProperty().addListener((o,old,value)->{if(value!=null){login.clear();role.setValue(value.role());state.setValue(value.state());}});
             login.textProperty().addListener((o,old,value)->{if(!value.isBlank())members.getSelectionModel().clearSelection();});
             var apply=button("Guardar membresía y rol","primary");
@@ -646,12 +647,14 @@ public final class AcademicWindow {
     private void openModeration(ApiClient.Community community,String state,String notice) {
         long epoch = scope.reset(); var current = api; accountHeader();
         var back = button("Volver a la comunidad", "secondary"); back.setOnAction(e -> openCommunity(community, ""));
-        var filter=new ComboBox<String>();filter.setId("reportState");filter.getItems().setAll("OPEN","RESOLVED","DISMISSED");filter.setValue(state);
+        var filter=new ComboBox<String>();filter.setId("reportState");filter.getItems().setAll("OPEN","RESOLVED","DISMISSED");filter.setValue(state);spanish(filter);
         filter.setOnAction(e->openModeration(community,filter.getValue(),""));
         var refresh=button("Actualizar reportes","secondary");refresh.setId("refreshReports");refresh.setOnAction(e->openModeration(community,state,""));
         var list = new VBox(12);list.setId("reportList"); var status = label("Cargando reportes…", "muted");status.setId("reportStatus");
         var more=button("Cargar más reportes","secondary");more.setId("olderReports");
-        root.setBottom(null); root.setCenter(new ScrollPane(stack(back, label("Reportes de la comunidad", "title"),new HBox(8,label("Estado del reporte","muted"),filter,refresh),label(notice,"muted"), status, list,more)));
+        root.setBottom(null);
+        var scroll=new ScrollPane(stack(back, label("Reportes de la comunidad", "title"),new HBox(8,label("Estado del reporte","muted"),filter,refresh),label(notice,"notice"), status, list,more));
+        scroll.setFitToWidth(true);root.setCenter(scroll);
         class Queue {
             String beforeTime,beforeId;boolean busy,hasMore=true;
             final java.util.Set<String> loaded=new java.util.HashSet<>();
@@ -667,7 +670,7 @@ public final class AcademicWindow {
             }
             void append(ApiClient.Report report){
                 var card = stack(label("Reportado por " + report.reporterAlias(), "section-title"),
-                        label(report.reason(), "muted"),label("Estado: "+report.status(),"muted"),label("Estado del contenido: "+report.contentStatus(),"muted"), label("Autor: " + report.contentAuthorAlias(), "muted"),
+                        label(report.reason(), "muted"),label("Estado: "+spanish(report.status()),"muted"),label("Estado del contenido: "+spanish(report.contentStatus()),"muted"), label("Autor: " + report.contentAuthorAlias(), "muted"),
                         label(report.content() == null ? "Contenido ya eliminado u oculto." : report.content(), "post-body"));
                 card.setId("report-"+report.id());
                 if("OPEN".equals(report.status())){
@@ -694,14 +697,35 @@ public final class AcademicWindow {
         var queue=new Queue();more.setOnAction(e->queue.load());queue.load();
     }
 
+    private static String spanish(String code) {
+        return switch (code) {
+            case "OPEN" -> "Pendiente"; case "RESOLVED" -> "Resuelto"; case "DISMISSED" -> "Descartado";
+            case "ACTIVE" -> "Activo"; case "HIDDEN" -> "Oculto"; case "DELETED" -> "Eliminado";
+            case "REMOVED" -> "Retirado"; case "SUSPENDED" -> "Suspendido";
+            case "MEMBER" -> "Miembro"; case "MODERATOR" -> "Moderador"; case "ADMIN" -> "Administrador";
+            default -> code;
+        };
+    }
+    /** Traduce lo que se muestra; el valor seleccionado sigue siendo el código que espera el servidor. */
+    private static void spanish(ComboBox<String> box) {
+        box.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String code) { return code == null ? "" : spanish(code); }
+            @Override public String fromString(String text) { return text; }
+        });
+    }
+    private <D extends Dialog<?>> D themed(D dialog) {
+        dialog.initOwner(stage);
+        dialog.getDialogPane().getStylesheets().setAll(stage.getScene().getStylesheets());
+        return dialog;
+    }
     private void reloadCommunity(ApiClient.Community community, long expected) {
-        if (scope.current(expected)) openCommunity(community, "Cambios guardados.");
+        if (scope.current(expected)) openCommunity(community, "Cambios guardados.",activeTag);
     }
     private boolean confirm(String title, String message) {
         var alert = new Alert(Alert.AlertType.CONFIRMATION, message, ButtonType.CANCEL, ButtonType.OK);
-        alert.setTitle(title); alert.setHeaderText(null); return alert.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
+        alert.setTitle(title); alert.setHeaderText(null); return themed(alert).showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
     }
-    private void messageDialog(String message) { new Alert(Alert.AlertType.INFORMATION, message, ButtonType.OK).showAndWait(); }
+    private void messageDialog(String message) { var alert = new Alert(Alert.AlertType.INFORMATION, message, ButtonType.OK); alert.setTitle("Campus"); alert.setHeaderText(null); themed(alert).showAndWait(); }
     private String editText(String title, String prompt, String original) {
         var dialog = new Dialog<String>(); dialog.setTitle(title); dialog.setHeaderText(prompt);
         var save = new ButtonType("Guardar", ButtonBar.ButtonData.OK_DONE);
@@ -709,7 +733,7 @@ public final class AcademicWindow {
         var text = new TextArea(original); text.setWrapText(true); text.setPrefRowCount(8);
         dialog.getDialogPane().setContent(text);
         dialog.setResultConverter(button -> button == save ? text.getText() : null);
-        return dialog.showAndWait().orElse(null);
+        return themed(dialog).showAndWait().orElse(null);
     }
 
     private String message(Throwable error) {
@@ -737,7 +761,7 @@ public final class AcademicWindow {
         access("Sesión cerrada.");
         long epoch = scope.generation();
         work(() -> { previous.logout(); return true; }, ignored -> {}, error -> {
-            if (scope.current(epoch)) accessStatus.setText("Sesión local cerrada. No se pudo confirmar la salida en el servidor.");
+            if (scope.current(epoch)) accessError("Sesión local cerrada. No se pudo confirmar la salida en el servidor.");
         });
     }
 

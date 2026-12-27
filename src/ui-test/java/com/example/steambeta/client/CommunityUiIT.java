@@ -108,12 +108,12 @@ class CommunityUiIT extends ApplicationTest {
         var competing=environment.as(f.a());try{competing.resolveReport(f.group().toString(),expected.getFirst().id(),"DISMISSED","Concurrent review");}finally{competing.logout();}
         tap("#hideReport-"+expected.getFirst().id());sees("Otro moderador ya resolvió este reporte");until("conflicting report refreshed",()->find("#report-"+expected.getFirst().id())==null);
         tap("#dismissReport-"+expected.get(1).id());until("resolved item removed",()->find("#report-"+expected.get(1).id())==null);
-        choose("#reportState",o->o.equals("DISMISSED"));until("dismissed history",()->reportIds().size()==2);sees("Estado: DISMISSED");
+        choose("#reportState",o->o.equals("DISMISSED"));until("dismissed history",()->reportIds().size()==2);sees("Estado: Descartado");
         assertNull(find("#hideReport-"+expected.getFirst().id()));assertNull(find("#dismissReport-"+expected.getFirst().id()));
         choose("#reportState",o->o.equals("RESOLVED"));sees("No hay reportes en este estado.");assertTrue(reportIds().isEmpty());
         choose("#reportState",o->o.equals("OPEN"));until("remaining open queue",()->reportIds().size()==10);
         tap("#hideReport-"+expected.get(2).id());until("hidden report removed",()->find("#report-"+expected.get(2).id())==null);
-        choose("#reportState",o->o.equals("RESOLVED"));until("resolved history",()->reportIds().size()==1);sees("Estado: RESOLVED");sees("Estado del contenido: HIDDEN");sees("Contenido ya eliminado u oculto.");assertNull(find("#hideReport-"+expected.get(2).id()));
+        choose("#reportState",o->o.equals("RESOLVED"));until("resolved history",()->reportIds().size()==1);sees("Estado: Resuelto");sees("Estado del contenido: Oculto");sees("Contenido ya eliminado u oculto.");assertNull(find("#hideReport-"+expected.get(2).id()));
     }
     List<String> reportIds(){return fx(()->find("#reportList")==null?List.of():((VBox)find("#reportList")).getChildren().stream().map(Node::getId).toList());}
     @Test void d_votesSearchAndPersistence()throws Exception{
@@ -128,7 +128,7 @@ class CommunityUiIT extends ApplicationTest {
         search("Ordinary");assertTrue(visiblePostIds().isEmpty());
         search("");until("tag retained after search",()->visiblePostIds().equals(List.of("post-"+post.id())));
         choose("#tagFilter",t->((ApiClient.Tag)t).id()==null);until("all tags restored",()->visiblePostIds().size()==2);
-        search("%_");assertEquals(List.of("post-"+post.id()),visiblePostIds());search("álgebra");assertEquals(List.of("post-"+post.id()),visiblePostIds());search("algebra");sees("Aún no hay publicaciones");assertTrue(visiblePostIds().isEmpty());search("");until("all posts",()->visiblePostIds().size()==2);
+        search("%_");assertEquals(List.of("post-"+post.id()),visiblePostIds());search("álgebra");assertEquals(List.of("post-"+post.id()),visiblePostIds());search("algebra");sees("Ninguna publicación coincide");assertTrue(visiblePostIds().isEmpty());search("");until("all posts",()->visiblePostIds().size()==2);
         choose("#tagFilter",o->((ApiClient.Tag)o).id()==null);choose("#postOrder",o->o.equals("Puntuación"));sees("Orden por puntuación actual");
         assertEquals("post-"+post.id(),fx(()->((VBox)find("#postList")).getChildren().getFirst().getId()));
         choose("#postOrder",o->o.equals("Recientes"));until("recent order applied",()->fx(()->((Label)((VBox)((VBox)find("#postList")).getChildren().getFirst()).getChildren().getFirst()).getText()).equals("Newer untagged post"));
@@ -137,6 +137,14 @@ class CommunityUiIT extends ApplicationTest {
     }
     void voteButton(String id,String caption){Node button=fx(()->find("#post-"+id).lookupAll(".button").stream().filter(n->((Button)n).getText().equals(caption)).findFirst().orElseThrow());show(button);clickOn(button);}
     boolean postText(String id,String text){return fx(()->find("#post-"+id)!=null&&find("#post-"+id).lookupAll(".label").stream().anyMatch(n->((Label)n).getText().equals(text)));}
+    @Test void da_publishingClearsSearchAndCommentingKeepsTagFilter()throws Exception{
+        var f=fixture("Keep filter");var api=environment.as(f.a());ApiClient.Post tagged;
+        try{api.tag(f.group().toString(),null,"Graphs",true);tagged=api.createPost(f.group().toString(),UUID.randomUUID(),"Tagged post","Body",api.tags(f.group().toString()).getFirst().id());api.createPost(f.group().toString(),UUID.randomUUID(),"Plain post","Body");}finally{api.logout();}
+        login(f.b());enter(f.title());choose("#tagFilter",t->((ApiClient.Tag)t).name().equals("Graphs"));until("tag filter",()->visiblePostIds().equals(List.of("post-"+tagged.id())));
+        text("#commentInput-"+tagged.id(),"Kept in place");tap("#commentSubmit-"+tagged.id());sees("Kept in place");assertEquals(List.of("post-"+tagged.id()),visiblePostIds());
+        search("nothing matches");sees("Ninguna publicación coincide");
+        publish("Visible after search","Body");sees("Publicación guardada.");assertEquals(2,visiblePostIds().size());
+    }
     @Test void e_profileValidationAndPersistence()throws Exception{
         var f=fixture("Profile");login(f.a());button("Mi perfil");ready("#profileAlias");text("#profileAlias","x");rejectedProfileSave();
         text("#profileAlias","Updated UI alias");text("#profileDescription","x".repeat(301));rejectedProfileSave();
@@ -153,14 +161,14 @@ class CommunityUiIT extends ApplicationTest {
         button("Mis comunidades");enter(f.title());choose("#tagFilter",o->((ApiClient.Tag)o).name().equals("UI label"));publish("UI tagged question","Tagged body");choose("#tagFilter",o->((ApiClient.Tag)o).name().equals("UI label"));sees("UI tagged question");
         button("Administrar comunidad");ready("#adminTags");choose("#adminTags",o->((ApiClient.Tag)o).name().equals("UI label"));tap("#tagActive");button("Guardar etiqueta");ready("#adminTags");
         button("Mis comunidades");enter(f.title());until("tags loaded",()->fx(()->((ComboBox<?>)find("#tagFilter")).getItems().size())==1);assertEquals(1,fx(()->((ComboBox<?>)find("#tagFilter")).getItems().size()));
-        button("Administrar comunidad");ready("#adminMembers");var list=(ListView<?>)find("#adminMembers");show(list);clickOn(f.a().alias()+" · ADMIN · ACTIVE");choose("#memberRole",o->o.equals("MEMBER"));button("Guardar membresía y rol");sees("Debe quedar al menos un administrador activo");
+        button("Administrar comunidad");ready("#adminMembers");var list=(ListView<?>)find("#adminMembers");show(list);clickOn(f.a().alias()+" · Administrador · Activo");choose("#memberRole",o->o.equals("MEMBER"));button("Guardar membresía y rol");sees("Debe quedar al menos un administrador activo");
     }
     @Test void h_suspensionAndReactivationWithOpenSession()throws Exception{
         var f=fixture("Suspension");var primary=window;login(f.b());enter(f.title());
         interact(()->{window=new Stage();new AcademicWindow(window).open();window.setX(0);window.setY(0);window.setWidth(1600);window.setHeight(1200);});focus(window);login(f.a());enter(f.title());button("Administrar comunidad");ready("#adminMembers");
-        clickOn(f.b().alias()+" · MEMBER · ACTIVE");choose("#memberState",o->o.equals("SUSPENDED"));button("Guardar membresía y rol");sees(f.title());var adminWindow=window;
+        clickOn(f.b().alias()+" · Miembro · Activo");choose("#memberState",o->o.equals("SUSPENDED"));button("Guardar membresía y rol");sees(f.title());var adminWindow=window;
         window=primary;focus(window);button("Ver más recientes");until("permission dialog",()->!lookup(".dialog-pane").queryAll().isEmpty());modalButton("OK");sees("Todavía no perteneces");assertNull(find("#postList"));
-        window=adminWindow;focus(window);enter(f.title());button("Administrar comunidad");ready("#adminMembers");clickOn(f.b().alias()+" · MEMBER · SUSPENDED");choose("#memberState",o->o.equals("ACTIVE"));button("Guardar membresía y rol");sees(f.title());
+        window=adminWindow;focus(window);enter(f.title());button("Administrar comunidad");ready("#adminMembers");clickOn(f.b().alias()+" · Miembro · Suspendido");choose("#memberState",o->o.equals("ACTIVE"));button("Guardar membresía y rol");sees(f.title());
         window=primary;focus(window);button("Actualizar comunidades");sees(f.title());enter(f.title());sees("Aún no hay publicaciones");
     }
     @Test void i_twoIndependentSessionsCannotOverwriteProfileVersion()throws Exception{

@@ -40,7 +40,7 @@ final class UiEnvironment implements AutoCloseable {
                 s.execute("grant create on database "+database+" to fixture_migrator");
             }
             // Build existing backend without running its unrelated IT suite or installing artifacts.
-            run(List.of("cmd.exe","/c","mvnw.cmd","-B","-f","backend/pom.xml","-DskipTests","package"),Map.of(),180);
+            run(List.of("cmd.exe","/c",".\\mvnw.cmd","-B","-f","backend/pom.xml","-DskipTests","package"),Map.of(),180);
             var migration=environment();migration.put("REPLICA_MIGRATION_USER","fixture_migrator");migration.put("REPLICA_MIGRATION_PASSWORD",secret);
             run(List.of(java(),"-jar",jar(),"--spring.profiles.active=migration"),migration,60);
             startBackend();
