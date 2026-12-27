@@ -160,3 +160,14 @@ No hay licencia propia seleccionada para el proyecto; el responsable debe decidi
 los términos de uso antes de una publicación pública. Se mantienen los avisos
 Apache del Maven Wrapper. No se incluyen credenciales, configuraciones IDE,
 JDKs, bases temporales, logs ni binarios de compilación.
+
+## Ejecutable portable para Windows
+
+```powershell
+.\scripts\package-client.ps1
+```
+
+Genera `dist\SteamBeta-portable.zip`; al descomprimirlo, `SteamBeta.exe` abre sin instalar Java.
+Es solo el cliente: el backend debe estar encendido. Usa `http://127.0.0.1:8080` por defecto;
+para otro servidor, añade `-ApiUrl https://servidor.example`. No está firmado, así que Windows
+puede avisar de un editor desconocido.
