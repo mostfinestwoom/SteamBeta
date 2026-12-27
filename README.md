@@ -1,28 +1,73 @@
-# SteamBeta · Comunidad universitaria
+# SteamBeta
 
-Estado vigente y criterios de cierre por fase:
-[Comunidad v1](backend/COMMUNITY-V1-STATUS.md).
+**Prototipo de una comunidad universitaria de escritorio**, con estética corporativa inspirada en
+*Lobotomy Corporation*. Los estudiantes comparten dudas, responden, votan y organizan sus propios grupos.
 
-Regresión del cliente con TestFX, Monocle y backend/PostgreSQL desechables:
-[UI-REGRESSION](backend/UI-REGRESSION.md). Se ejecuta con
-`.\mvnw.cmd -Pui-it verify`; no requiere arrancar el backend local.
+![Intro de SteamBeta](docs/img/intro.png)
 
-La prioridad es una comunidad universitaria independiente de registros académicos.
-Esta rama incluye registro JavaFX, comunidades, publicaciones, comentarios,
-reportes, moderación, avatares y un informe diario por comunidad. Sigue [la guía del piloto](backend/PILOT-QUICKSTART.md)
-para ejecutar y comprobar el recorrido con cuentas de prueba. La biblioteca
-académica se conserva como módulo opcional.
+> **Fase prototipo.** SteamBeta es la idea llevada a algo que funciona, no el producto final. Sirvió para
+> validar el recorrido, las reglas y el modelo de datos. El proyecto continuará en C#.
 
-Para ejecutar la entrega actual por primera vez, sigue la
-[guía local paso a paso](backend/LOCAL-QUICKSTART.md). Incluye un comprobador
-de registro, acceso, perfil y salida que gestiona cookies y CSRF automáticamente.
+| Comunidad | Informe de la jornada |
+| --- | --- |
+| ![Comunidad](docs/img/comunidad.png) | ![Informe](docs/img/informe.png) |
+| **Editor de credencial** | **Acceso** |
+| ![Credencial](docs/img/credencial.png) | ![Acceso](docs/img/acceso.png) |
 
-Plataforma académica con cliente JavaFX modular y backend Spring Boot independiente.
-El recorrido implementado es acceso por sesión, biblioteca personal, actividades,
-progreso y salida. Perfil completo, tienda, recuperación de acceso y LMS real
-quedan fuera del alcance actual.
+## Qué hace
 
-## Requisitos
+- **Cuentas:** registro sin matrícula, perfil editable, cambio de contraseña y avatar dibujado por código.
+- **Comunidades:** crear, unirse, salir, abrir o cerrar; roles de miembro, moderador y administrador.
+- **Conversación:** publicaciones, comentarios, votos, etiquetas, búsqueda y orden por fecha o puntuación.
+- **Moderación:** reportes, ocultación de contenido, suspensiones y registro de cada decisión.
+- **Informe de la jornada:** cada publicación o comentario visible de hoy suma a la cuota de la comunidad
+  (una por integrante, mínimo 5). El nivel de cada persona (I a V) sale de los votos útiles netos recibidos allí.
+- **Biblioteca académica:** módulo opcional con materias, actividades y progreso.
+
+## Cómo está hecho
+
+```text
+Cliente JavaFX  --HTTP + sesión + CSRF-->  Spring Boot  --funciones SQL-->  PostgreSQL
+```
+
+| Pieza | Tecnología | Dónde |
+| --- | --- | --- |
+| Cliente de escritorio | Java 21, JavaFX 21 | [src](src/main/java/com/example/steambeta/client) |
+| API REST | Spring Boot, Spring Security | [backend](backend/README.md) |
+| Datos | PostgreSQL 18, migraciones Flyway V1 a V12 | [migraciones](backend/src/main/resources/db/migration) |
+
+Decisiones que conviene conocer:
+
+- El cliente nunca toca la base de datos. El usuario de base del servidor tampoco escribe en las tablas de
+  comunidad: solo ejecuta funciones que comprueban permisos en la misma transacción.
+- Una comunidad siempre conserva un administrador, incluso si dos salen a la vez. Si sale la última persona, se archiva.
+- Los niveles se calculan por comunidad. Un total global revelaría actividad en grupos privados.
+- La intro y los avatares son formas vectoriales en código ([Intro.java](src/main/java/com/example/steambeta/client/Intro.java),
+  [Avatar.java](src/main/java/com/example/steambeta/client/Avatar.java)), sin imágenes externas.
+
+## Pruebas
+
+```powershell
+.\mvnw.cmd test
+# Backend sobre un PostgreSQL desechable, sin Docker:
+.\backend\scripts\verify-postgres.ps1
+# Interfaz completa, sin ventanas y con backend real aislado:
+.\mvnw.cmd -Pui-it verify
+```
+
+Última ejecución (26 de diciembre de 2026): 41 pruebas de backend, 5 de cliente y 20 de interfaz, sin fallos.
+Con Docker también funciona `.\mvnw.cmd -f backend/pom.xml verify`. Nunca se usan datos reales como prueba.
+
+## Límites del prototipo
+
+- Funciona en local: no hay servidor público ni versión web.
+- No hay recuperación de contraseña, y cambiarla no cierra las demás sesiones abiertas.
+- No hay límite de intentos de acceso ni de registros; es imprescindible antes de publicarlo en internet.
+- La lista de comunidades abiertas muestra hasta 50, y el ejecutable no está firmado.
+
+## Instalación
+
+### Requisitos
 
 - JDK 21, con JAVA_HOME configurado y su carpeta bin en PATH.
 - PostgreSQL 18 y una base propia llamada steam_academico.
@@ -31,10 +76,10 @@ quedan fuera del alcance actual.
 - PowerShell para los scripts Windows. Docker para Testcontainers, o los binarios
   PostgreSQL locales para el script de pruebas desechables.
 
-Clonar la URL que suministre el responsable del repositorio y entrar en la raíz:
+Clonar y entrar en la raíz:
 
 ```powershell
-git clone <URL-del-repositorio> SteamBeta
+git clone https://github.com/mostfinestwoom/SteamBeta.git
 cd SteamBeta
 java -version
 .\mvnw.cmd -v
@@ -44,7 +89,7 @@ En Linux/macOS usar `./mvnw` en lugar de `mvnw.cmd`; el cliente usa JavaFX y req
 un escritorio gráfico. Los scripts .ps1 de DPAPI y PostgreSQL nativo son específicos
 de Windows. Los comandos Maven y las variables de entorno no dependen de DPAPI.
 
-## Base de datos y credenciales propias
+### Base de datos y credenciales propias
 
 Un administrador crea una base vacía y los cinco roles descritos en
 [backend/README.md](backend/README.md#configuración-y-otra-máquina). Runtime y
@@ -77,11 +122,11 @@ preservar los datos y detenerse. No usar clean, drop ni baseline automático.
 .\mvnw.cmd -f backend/pom.xml spring-boot:run '-Dspring-boot.run.profiles=migration'
 ```
 
-Migration es opt-in y termina tras aplicar V1/V2. El historial queda en replica_meta.
-V1 es inmutable; V2 concede la función de acceso únicamente a REPLICA_DB_USER.
+Migration es opt-in y termina tras aplicar V1 a V12. El historial queda en replica_meta.
+Las migraciones aplicadas no se modifican: cada cambio de esquema es una nueva.
 El nombre del login debe ser un identificador PostgreSQL simple en minúsculas.
 
-## Demostración opcional
+### Demostración opcional
 
 Los datos demo no están en las migraciones. Usan dos universidades ficticias y
 tres cuentas: demo.alba, demo.bruno y demo.celia. La carga explícita es repetible,
@@ -108,7 +153,7 @@ REPLICA_DEMO_BRUNO_PASSWORD y REPLICA_DEMO_CELIA_PASSWORD con contraseñas propi
 de al menos 12 caracteres, y ejecutar Maven con `-Dspring-boot.run.profiles=demo`.
 Conservar esas mismas contraseñas para repetir la carga; no compartirlas por Git.
 
-## Ejecutar servidor y cliente
+### Ejecutar servidor y cliente
 
 Retirar las variables administrativas de la terminal que atenderá HTTP:
 
@@ -136,44 +181,7 @@ locales con Store as project file desmarcado; las configuraciones personales no
 se distribuyen. Los scripts start-local.ps1 y start-client.ps1 son alternativas
 Windows; detalles, variables y contratos REST en [backend/README.md](backend/README.md).
 
-## Pruebas y estado de aceptación
-
-```powershell
-.\mvnw.cmd test
-# Con Docker, PostgreSQL desechable mediante Testcontainers:
-.\mvnw.cmd -f backend/pom.xml verify
-# Alternativa Windows sin Docker, ajustando el directorio propio:
-.\backend\scripts\verify-postgres.ps1 -PostgresBin 'C:\Program Files\PostgreSQL\18\bin'
-```
-
-Las pruebas de integración exigen una base vacía replica_test_* en un clúster
-desechable; nunca usar datos reales como fixtures. La entrega vigente aprobó
-3 pruebas del cliente, 3 unitarias backend y 27 IT PostgreSQL. Las pantallas
-nuevas deben revisarse visualmente con los pasos de
-[PILOT-QUICKSTART](backend/PILOT-QUICKSTART.md); los resultados HTTP no se
-presentan como aceptación visual. Ver [REPLICA-STATE](backend/REPLICA-STATE.md).
-
-## Antes de publicar
-
-Revisar [SHARING-REVIEW.md](SHARING-REVIEW.md) y el listado completo de archivos.
-No hay licencia propia seleccionada para el proyecto; el responsable debe decidir
-los términos de uso antes de una publicación pública. Se mantienen los avisos
-Apache del Maven Wrapper. No se incluyen credenciales, configuraciones IDE,
-JDKs, bases temporales, logs ni binarios de compilación.
-
-## Intro, tema e informe de la jornada
-
-- **Intro:** `Intro.java` dibuja el árbol con curvas de JavaFX, sin imágenes. El título, el lema y el aviso
-  son las tres constantes del principio del archivo. Un clic inicia la animación y otro la salta.
-- **Informe de la jornada:** cada publicación o comentario visible de hoy suma 1 a la cuota de la comunidad
-  (una por integrante, mínimo 5). El nivel de cada persona (I a V) sale de los votos útiles netos recibidos
-  en esa comunidad. Todo se calcula al consultarlo; no hay tablas nuevas ni puntos canjeables.
-- **Cuenta y comunidades:** se puede cambiar la contraseña, salir de una comunidad y abrirla o cerrarla.
-  Siempre debe quedar un administrador; si sale la última persona, la comunidad se archiva.
-
-Estas funciones necesitan la base en la versión V12 (`start-local.ps1 -Mode Migration`).
-
-## Ejecutable portable para Windows
+### Ejecutable portable para Windows
 
 ```powershell
 .\scripts\package-client.ps1
@@ -183,3 +191,9 @@ Genera `dist\SteamBeta-portable.zip`; al descomprimirlo, `SteamBeta.exe` abre si
 Es solo el cliente: el backend debe estar encendido. Usa `http://127.0.0.1:8080` por defecto;
 para otro servidor, añade `-ApiUrl https://servidor.example`. No está firmado, así que Windows
 puede avisar de un editor desconocido.
+
+## Créditos y uso
+
+Creado por Liang Zuñiga. La estética y el lema de la intro se inspiran en *Lobotomy Corporation*, de Project Moon;
+este proyecto no está afiliado a Project Moon ni usa sus recursos. Todavía no se ha elegido una licencia.
+La documentación de cada fase se conserva en [docs/historial](docs/historial/README.md).

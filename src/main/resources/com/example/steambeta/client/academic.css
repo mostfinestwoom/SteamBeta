@@ -58,3 +58,10 @@ HBox { -fx-alignment: center-left; }
 .intro-title { -fx-font-family: "Impact"; -fx-font-size: 58px; -fx-text-fill: #FEF08A; }
 .intro-motto { -fx-font-family: "Consolas"; -fx-font-size: 17px; -fx-font-weight: bold; -fx-text-fill: #DC2626; }
 .intro-prompt { -fx-font-family: "Consolas"; -fx-font-size: 15px; -fx-text-fill: #F59E0B; }
+.menu-button { -fx-padding: 5 6; -fx-cursor: hand; -fx-background-radius: 2; -fx-border-width: 2; -fx-border-radius: 2; -fx-font-weight: bold; }
+.menu-button:focused { -fx-border-color: #EDEDED; }
+.menu-button > .label { -fx-text-fill: #EDEDED; }
+.context-menu { -fx-background-color: #262626; -fx-border-color: #4A4A4A; }
+.menu-item { -fx-padding: 9 16; }
+.menu-item:focused { -fx-background-color: #F59E0B; }
+.menu-item:focused .label { -fx-text-fill: #0A0A0A; }

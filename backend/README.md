@@ -1,25 +1,11 @@
-# Campus: comunidades y biblioteca académica opcional
+# SteamBeta: backend
 
-La prioridad es la comunidad universitaria. La rama codex/community-foundation
-incluye cuentas independientes, registro JavaFX, comunidades, publicaciones,
-comentarios, reportes y moderación inicial. Consulta
-[PILOT-QUICKSTART.md](PILOT-QUICKSTART.md) para ejecutarla y probarla.
+Cuentas independientes, comunidades, publicaciones, comentarios, votos, búsqueda,
+etiquetas, moderación, perfiles, avatares e informe diario. La biblioteca académica
+es un módulo opcional. Presentación e instalación: [README principal](../README.md).
 
-Administración, membresías, etiquetas y filtros de fase 2:
-[PHASE2-QUICKSTART.md](PHASE2-QUICKSTART.md). Evidencia y pendientes vigentes:
-[COMMUNITY-V1-STATUS.md](COMMUNITY-V1-STATUS.md).
-
-Votos, búsqueda y ordenación: [PHASE3-QUICKSTART.md](PHASE3-QUICKSTART.md).
-Perfiles editables y actividad: [PHASE4A-QUICKSTART.md](PHASE4A-QUICKSTART.md).
-Moderación operativa, contratos y conservación:
-[PHASE4B-QUICKSTART.md](PHASE4B-QUICKSTART.md).
-Regresión JavaFX headless con backend real aislado:
-[UI-REGRESSION.md](UI-REGRESSION.md), perfil Maven `ui-it` desde la raíz.
-El acceso remoto y la distribución siguen pendientes de la fase 5.
-
-La [guía local paso a paso](LOCAL-QUICKSTART.md) indica qué abrir y qué comandos
-ejecutar. La [verificación local](LOCAL-VERIFICATION.md) distingue los resultados
-de la API real de las comprobaciones visuales pendientes.
+Regresión de la interfaz con backend real aislado: [UI-REGRESSION.md](UI-REGRESSION.md).
+Guías por fase y evidencias antiguas: [docs/historial](../docs/historial/README.md).
 
 Cliente JavaFX modular y backend Maven independiente. Java 21, Spring Boot 4.1.2,
 Spring MVC/Security, JPA/Hibernate, PostgreSQL y Flyway. El parent/BOM de Boot

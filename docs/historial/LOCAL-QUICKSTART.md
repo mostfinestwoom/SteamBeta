@@ -16,7 +16,7 @@ En ambas terminales, este comando selecciona la carpeta que contiene mvnw.cmd.
 Termina inmediatamente.
 
 ```powershell
-cd 'C:\Users\Woo\Downloads\ProyectoSteam\SteamBeta'
+cd 'C:\ruta\a\SteamBeta'
 ```
 
 ## Requisitos comprobados en esta máquina

@@ -54,7 +54,9 @@ class CommunityUiIT extends ApplicationTest {
     void enter(String name){sees(name);Node card=fx(()->window.getScene().getRoot().lookupAll(".label").stream().filter(n->name.equals(((Label)n).getText())).findFirst().orElseThrow().getParent());
         Node enter=fx(()->card.lookupAll(".button").stream().filter(n->((Button)n).getText().equals("Entrar a la comunidad")).findFirst().orElseThrow());show(enter);clickOn(enter);ready("#postList");until("feed loaded",()->hasText("Publicaciones de")||hasText("Aún no hay"));}
     void focus(Stage stage){window=stage;targetWindow(stage);interact(()->{stage.toFront();stage.requestFocus();});until("window focus",()->fx(stage::isFocused));}
-    void publish(String title,String body){text("#postTitle",title);text("#postBody",body);tap("#publishButton");sees(title);}
+    java.util.List<String> options(){ready("#communityOptions");return fx(()->((MenuButton)find("#communityOptions")).getItems().stream().map(MenuItem::getText).toList());}
+    void option(String caption){tap("#communityOptions");until("menu "+caption,()->!lookup(caption).queryAll().isEmpty());clickOn(caption);}
+    void publish(String title,String body){tap("#newPost");text("#postTitle",title);text("#postBody",body);tap("#publishButton");sees(title);}
     void search(String value){var busy=new AtomicBoolean();var more=(Button)find("#olderPosts");interact(()->more.disableProperty().addListener((o,old,current)->{if(current)busy.set(true);}));text("#postSearch",value);until("search response applied",()->busy.get()&&!fx(more::isDisable));}
     void rejectedProfileSave(){var busy=new AtomicBoolean();var save=fx(()->(Button)window.getScene().getRoot().lookupAll(".button").stream().filter(n->((Button)n).getText().equals("Guardar perfil")).findFirst().orElseThrow());interact(()->save.disableProperty().addListener((o,old,current)->{if(current)busy.set(true);}));show(save);clickOn(save);until("profile validation response",()->busy.get()&&!fx(save::isDisable));sees("Revisa los datos");}
     java.util.List<String> visiblePostIds(){return fx(()->((VBox)find("#postList")).getChildren().stream().map(Node::getId).toList());}
@@ -88,8 +90,8 @@ class CommunityUiIT extends ApplicationTest {
     @Test void c_moderationAndCommunityBoundary()throws Exception{
         var f=fixture("Moderation");var post=seed(f,"Reported UI post");UUID other=environment.community("Other moderation community");environment.join(other,f.mod(),"MEMBER");
         login(f.b());enter(f.title());button("Reportar");modalText(".text-field","UI report reason");modalButton("OK");until("report acknowledgement",()->!lookup(".dialog-pane").queryAll().isEmpty());modalButton("OK");logout();
-        login(f.mod());enter(f.title());tap("#moderationButton");sees("UI report reason");button("Ocultar y resolver");sees("No hay reportes pendientes.");button("Volver a la comunidad");sees("Aún no hay publicaciones");logout();
-        login(f.b());enter(f.title());sees("Aún no hay publicaciones");assertNull(find("#post-"+post.id()));logout();login(f.mod());enter("Other moderation community");assertNull(find("#moderationButton"));
+        login(f.mod());enter(f.title());option("Reportes y moderación");sees("UI report reason");button("Ocultar y resolver");sees("No hay reportes pendientes.");button("Volver a la comunidad");sees("Aún no hay publicaciones");logout();
+        login(f.b());enter(f.title());sees("Aún no hay publicaciones");assertNull(find("#post-"+post.id()));logout();login(f.mod());enter("Other moderation community");assertFalse(options().contains("Reportes y moderación"));
         var api=environment.as(f.mod());try{var failure=assertThrows(ApiClient.Failure.class,()->api.reports(other.toString()));assertEquals(404,failure.status());}finally{api.logout();}
     }
     @Test void ca_reportStatesPaginationConflictAndRetry()throws Exception{
@@ -98,11 +100,11 @@ class CommunityUiIT extends ApplicationTest {
         environment.sql("update replica.community_report set created_at='2026-01-01'::timestamptz where community_id=?",f.group());
         var moderator=environment.as(f.mod());List<ApiClient.Report> expected;
         try{expected=moderator.reports(f.group().toString()).stream().sorted(Comparator.comparing(ApiClient.Report::id).reversed()).toList();}finally{moderator.logout();}
-        login(f.mod());enter(f.title());tap("#moderationButton");until("first ten reports",()->reportIds().size()==10);
+        login(f.mod());enter(f.title());option("Reportes y moderación");until("first ten reports",()->reportIds().size()==10);
         assertEquals(expected.subList(0,10).stream().map(r->"report-"+r.id()).toList(),reportIds());
         environment.stopBackend();tap("#olderReports");sees("No se pudo confirmar la respuesta");assertEquals(10,reportIds().size());
         environment.startBackend();tap("#olderReports");ready("#loginIdentifier");sees("La sesión venció");
-        login(f.mod());enter(f.title());tap("#moderationButton");until("restored first page",()->reportIds().size()==10);
+        login(f.mod());enter(f.title());option("Reportes y moderación");until("restored first page",()->reportIds().size()==10);
         tap("#olderReports");until("twelve reports after retry",()->reportIds().size()==12);
         assertEquals(expected.stream().map(r->"report-"+r.id()).toList(),reportIds());assertEquals(12,new HashSet<>(reportIds()).size());assertTrue(fx(()->find("#olderReports").isDisable()));
         var competing=environment.as(f.a());try{competing.resolveReport(f.group().toString(),expected.getFirst().id(),"DISMISSED","Concurrent review");}finally{competing.logout();}
@@ -156,19 +158,19 @@ class CommunityUiIT extends ApplicationTest {
         assertEquals("Declared career",fx(()->((TextField)find("#profileCareer")).getText()));sees("identidad institucional no verificada");
     }
     @Test void g_administrationRulesTagsAndLastAdmin()throws Exception{
-        var f=fixture("Administration");login(f.a());enter(f.title());button("Administrar comunidad");ready("#adminRules");text("#adminRules","Updated UI rules");button("Guardar datos y reglas");enter(f.title());sees("Updated UI rules");
-        button("Administrar comunidad");ready("#tagName");text("#tagName","UI label");button("Guardar etiqueta");ready("#adminTags");choose("#adminTags",o->((ApiClient.Tag)o).name().equals("UI label"));
+        var f=fixture("Administration");login(f.a());enter(f.title());option("Administrar comunidad");ready("#adminRules");text("#adminRules","Updated UI rules");button("Guardar datos y reglas");enter(f.title());sees("Updated UI rules");
+        option("Administrar comunidad");ready("#tagName");text("#tagName","UI label");button("Guardar etiqueta");ready("#adminTags");choose("#adminTags",o->((ApiClient.Tag)o).name().equals("UI label"));
         button("Mis comunidades");enter(f.title());choose("#tagFilter",o->((ApiClient.Tag)o).name().equals("UI label"));publish("UI tagged question","Tagged body");choose("#tagFilter",o->((ApiClient.Tag)o).name().equals("UI label"));sees("UI tagged question");
-        button("Administrar comunidad");ready("#adminTags");choose("#adminTags",o->((ApiClient.Tag)o).name().equals("UI label"));tap("#tagActive");button("Guardar etiqueta");ready("#adminTags");
+        option("Administrar comunidad");ready("#adminTags");choose("#adminTags",o->((ApiClient.Tag)o).name().equals("UI label"));tap("#tagActive");button("Guardar etiqueta");ready("#adminTags");
         button("Mis comunidades");enter(f.title());until("tags loaded",()->fx(()->((ComboBox<?>)find("#tagFilter")).getItems().size())==1);assertEquals(1,fx(()->((ComboBox<?>)find("#tagFilter")).getItems().size()));
-        button("Administrar comunidad");ready("#adminMembers");var list=(ListView<?>)find("#adminMembers");show(list);clickOn(f.a().alias()+" · Administrador · Activo");choose("#memberRole",o->o.equals("MEMBER"));button("Guardar membresía y rol");sees("Debe quedar al menos un administrador activo");
+        option("Administrar comunidad");ready("#adminMembers");var list=(ListView<?>)find("#adminMembers");show(list);clickOn(f.a().alias()+" · Administrador · Activo");choose("#memberRole",o->o.equals("MEMBER"));button("Guardar membresía y rol");sees("Debe quedar al menos un administrador activo");
     }
     @Test void h_suspensionAndReactivationWithOpenSession()throws Exception{
         var f=fixture("Suspension");var primary=window;login(f.b());enter(f.title());
-        interact(()->{window=new Stage();new AcademicWindow(window).open();window.setX(0);window.setY(0);window.setWidth(1600);window.setHeight(1200);});focus(window);login(f.a());enter(f.title());button("Administrar comunidad");ready("#adminMembers");
+        interact(()->{window=new Stage();new AcademicWindow(window).open();window.setX(0);window.setY(0);window.setWidth(1600);window.setHeight(1200);});focus(window);login(f.a());enter(f.title());option("Administrar comunidad");ready("#adminMembers");
         clickOn(f.b().alias()+" · Miembro · Activo");choose("#memberState",o->o.equals("SUSPENDED"));button("Guardar membresía y rol");sees(f.title());var adminWindow=window;
-        window=primary;focus(window);button("Ver más recientes");until("permission dialog",()->!lookup(".dialog-pane").queryAll().isEmpty());modalButton("OK");sees("Todavía no perteneces");assertNull(find("#postList"));
-        window=adminWindow;focus(window);enter(f.title());button("Administrar comunidad");ready("#adminMembers");clickOn(f.b().alias()+" · Miembro · Suspendido");choose("#memberState",o->o.equals("ACTIVE"));button("Guardar membresía y rol");sees(f.title());
+        window=primary;focus(window);button("Actualizar");until("permission dialog",()->!lookup(".dialog-pane").queryAll().isEmpty());modalButton("OK");sees("Todavía no perteneces");assertNull(find("#postList"));
+        window=adminWindow;focus(window);enter(f.title());option("Administrar comunidad");ready("#adminMembers");clickOn(f.b().alias()+" · Miembro · Suspendido");choose("#memberState",o->o.equals("ACTIVE"));button("Guardar membresía y rol");sees(f.title());
         window=primary;focus(window);button("Actualizar comunidades");sees(f.title());enter(f.title());sees("Aún no hay publicaciones");
     }
     @Test void i_twoIndependentSessionsCannotOverwriteProfileVersion()throws Exception{
@@ -191,7 +193,7 @@ class CommunityUiIT extends ApplicationTest {
         var outsider=environment.as(f.empty());try{assertEquals(404,assertThrows(ApiClient.Failure.class,()->outsider.publicProfile(f.a().id())).status());}finally{outsider.logout();}
     }
     @Test void f_backendFailureAndSessionExpiry()throws Exception{
-        var f=fixture("Resilience");login(f.b());enter(f.title());environment.stopBackend();button("Ver más recientes");sees("Comprueba la conexión");
+        var f=fixture("Resilience");login(f.b());enter(f.title());environment.stopBackend();button("Actualizar");sees("Comprueba la conexión");
         button("Mis comunidades");sees("Comprueba la conexión");assertNotNull(find("#logoutButton"));environment.startBackend();button("Actualizar comunidades");ready("#loginIdentifier");sees("La sesión venció");login(f.b());sees(f.title());
     }
     @Test void l_createJoinAndCustomizeAvatar()throws Exception{
@@ -207,10 +209,10 @@ class CommunityUiIT extends ApplicationTest {
         sees("ya tiene una cuenta");assertEquals("long-enough-password",fx(()->((PasswordField)find("#registerPassword")).getText()));
     }
     @Test void n_leaveReopenAndRejoinCommunity()throws Exception{
-        var f=fixture("Leaving");login(f.a());enter(f.title());tap("#leaveCommunity");until("leave confirmation",()->!lookup(".dialog-pane").queryAll().isEmpty());modalButton("OK");
+        var f=fixture("Leaving");login(f.a());enter(f.title());option("Salir de la comunidad");until("leave confirmation",()->!lookup(".dialog-pane").queryAll().isEmpty());modalButton("OK");
         until("last administrator notice",()->lookup(".dialog-pane").queryAll().stream().anyMatch(n->String.valueOf(((DialogPane)n).getContentText()).contains("al menos un administrador")));modalButton("OK");
-        button("Administrar comunidad");ready("#adminOpen");assertFalse(fx(()->((CheckBox)find("#adminOpen")).isSelected()));tap("#adminOpen");button("Guardar datos y reglas");sees("Elige una comunidad");logout();
-        login(f.b());enter(f.title());tap("#leaveCommunity");until("leave confirmation",()->!lookup(".dialog-pane").queryAll().isEmpty());modalButton("OK");
+        option("Administrar comunidad");ready("#adminOpen");assertFalse(fx(()->((CheckBox)find("#adminOpen")).isSelected()));tap("#adminOpen");button("Guardar datos y reglas");sees("Elige una comunidad");logout();
+        login(f.b());enter(f.title());option("Salir de la comunidad");until("leave confirmation",()->!lookup(".dialog-pane").queryAll().isEmpty());modalButton("OK");
         sees("Todavía no perteneces");tap("#join-"+f.group());sees("Te uniste a la comunidad.");
     }
     @Test void o_dailyReportShowsQuotaAndLevels()throws Exception{

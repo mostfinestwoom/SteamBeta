@@ -398,7 +398,7 @@ public final class AcademicWindow {
         accountHeader();
         var back = button("Mis comunidades", "secondary");
         back.setOnAction(event -> home());
-        var refreshPosts = button("Ver más recientes", "secondary");
+        var refreshPosts = button("Actualizar", "secondary");
         refreshPosts.setOnAction(event -> openCommunity(community, "",tagId));
         var feed = new VBox(14);
         feed.setId("postList");
@@ -408,7 +408,7 @@ public final class AcademicWindow {
         notice.setManaged(!notification.isEmpty());
         var more = button("Más antiguas", "secondary");
         more.setId("olderPosts");
-        var heading = new FlowPane(12, 12, back, refreshPosts);
+        var options = new MenuButton("Más opciones");options.setId("communityOptions");options.getStyleClass().add("secondary");
         var search=new TextField(searchQuery);search.setId("postSearch");search.setPromptText("Buscar título o contenido (máximo 200 caracteres)");
         var order=new ComboBox<String>();order.setId("postOrder");order.getItems().addAll("Recientes","Puntuación");order.setValue("score".equals(sortOrder)?"Puntuación":"Recientes");
         var delay=new javafx.animation.PauseTransition(javafx.util.Duration.millis(350));
@@ -418,10 +418,10 @@ public final class AcademicWindow {
         search.textProperty().addListener((o,old,value)->{scope.select();more.setDisable(true);searchQuery=value.strip();delay.playFromStart();});
         order.setOnAction(e->{sortOrder="Puntuación".equals(order.getValue())?"score":"recent";feed.getChildren().clear();loadPosts(community,feed,more,status,null,null,epoch,tagId,null);});
         var report=button("Informe de la jornada","secondary");report.setId("dailyReport");
-        report.setOnAction(e->openReport(community));heading.getChildren().add(report);
+        report.setOnAction(e->openReport(community));
         if("ADMIN".equals(community.role())) {
-            var admin=button("Administrar comunidad","secondary");
-            admin.setOnAction(e->openAdministration(community));heading.getChildren().add(admin);
+            var admin=new MenuItem("Administrar comunidad");
+            admin.setOnAction(e->openAdministration(community));options.getItems().add(admin);
         }
         var tagFilter=new ComboBox<ApiClient.Tag>();tagFilter.setId("tagFilter");
         tagFilter.setPromptText("Todas las etiquetas");
@@ -432,24 +432,27 @@ public final class AcademicWindow {
             tagFilter.setValue(tags.stream().filter(t->t.id().equals(tagId)).findFirst().orElse(allTags));
             tagFilter.setOnAction(e->openCommunity(community,"",tagFilter.getValue().id()));
         },error->{if(!expired(error))status.setText(message(error));});
-        heading.getChildren().add(tagFilter);
         if ("MODERATOR".equals(community.role()) || "ADMIN".equals(community.role())) {
-            var moderation = button("Reportes y moderación", "secondary");
-            moderation.setId("moderationButton");
+            var moderation = new MenuItem("Reportes y moderación");
             moderation.setOnAction(event -> openModeration(community));
-            heading.getChildren().add(moderation);
+            options.getItems().add(moderation);
         }
-        var leave=button("Salir de la comunidad","secondary");leave.setId("leaveCommunity");
+        var leave=new MenuItem("Salir de la comunidad");
         leave.setOnAction(e->{
             if(!confirm("Salir de la comunidad","Dejarás de ver "+community.name()+". Tus publicaciones se conservan. Si eres la última persona, la comunidad se archivará."
                     +" Si está cerrada, un administrador tendrá que volver a agregarte."))return;
             leave.setDisable(true);
             work(()->{current.leaveCommunity(community.id());return true;},ok->home(),error->{if(!expired(error)){leave.setDisable(false);messageDialog(message(error));}});
         });
-        heading.getChildren().add(leave);
-        var content = stack(heading, label(community.name(), "title"),
+        options.getItems().add(leave);
+        // El formulario se abre solo al pedirlo, para que las publicaciones ocupen la ventana.
+        var compose = button("Nueva publicación", "primary");
+        compose.setId("newPost");
+        var spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        var content = stack(new HBox(12, back, spacer, compose, report, options), label(community.name(), "title"),
                 label(community.rules(), "muted"), notice, status, feed, more);
-        HBox.setHgrow(search,Priority.ALWAYS);content.getChildren().add(3,new HBox(10,search,order));
+        HBox.setHgrow(search,Priority.ALWAYS);content.getChildren().add(3,new HBox(10,search,tagFilter,order,refreshPosts));
         var academicContext=label("","muted");academicContext.setManaged(false);
         content.getChildren().add(2,academicContext);
         work(()->current.context(community.id()),context->{if(context!=null){academicContext.setText(context.subjectName()+" · "+context.termCode()+" · "+context.sectionCode());academicContext.setManaged(true);}},error->{if(!expired(error))status.setText(message(error));});
@@ -470,12 +473,14 @@ public final class AcademicWindow {
         body.textProperty().addListener((observable, old, value) -> key.set(UUID.randomUUID()));
         var publish = button("Publicar duda", "primary");
         publish.setId("publishButton");
+        var discard = button("Cerrar", "secondary");
+        discard.setOnAction(event -> root.setBottom(null)); // lo escrito se conserva hasta salir de la pantalla
         var publishStatus = label("", "error");
         publishStatus.setId("publishStatus");
-        var composer = new VBox(8, title, body, new HBox(12, publish, publishStatus));
+        var composer = new VBox(8, title, body, new HBox(12, publish, discard, publishStatus));
         composer.setPadding(new Insets(14, 30, 18, 30));
         composer.getStyleClass().add("topbar");
-        root.setBottom(composer);
+        compose.setOnAction(event -> { root.setBottom(composer); title.requestFocus(); });
         publish.setOnAction(event -> {
             String requestedTitle = title.getText().strip();
             String requestedBody = body.getText().strip();
@@ -621,7 +626,7 @@ public final class AcademicWindow {
             var delete = button("Eliminar comentario", "secondary"); delete.setOnAction(e -> {
                 if (confirm("Eliminar comentario", "Se borrará el texto y quedará el marcador.")) work(() -> { sessionApi.deleteComment(community.id(), comment.id()); return true; }, ok -> reload.run(), err -> { if (!expired(err)) messageDialog(message(err)); });
             });
-            card.getChildren().addAll(edit, delete);
+            card.getChildren().add(new HBox(8, edit, delete));
         } else if ("ACTIVE".equals(comment.status())) {
             var report = button("Reportar comentario", "secondary"); report.setOnAction(e -> reportContent(community, "COMMENT", comment.id())); card.getChildren().add(report);
         }
@@ -657,8 +662,8 @@ public final class AcademicWindow {
         var content=stack(new HBox(12,back,refreshReport),label("Informe de la jornada","title"),label(community.name(),"section-title"),status);
         var scroll=new ScrollPane(content);scroll.setFitToWidth(true);root.setCenter(scroll);
         work(()->current.report(community.id()),report->{
-            boolean met=report.produced()>=report.quota();
-            status.setText(met?"CUOTA CUMPLIDA. Buen trabajo, equipo.":"Faltan "+(report.quota()-report.produced())+" aportes para cumplir la cuota de hoy.");
+            long missing=report.quota()-report.produced();
+            status.setText(missing<=0?"CUOTA CUMPLIDA. Buen trabajo, equipo.":(missing==1?"Falta 1 aporte":"Faltan "+missing+" aportes")+" para cumplir la cuota de hoy.");
             var bar=new ProgressBar(Math.min(1,(double)report.produced()/report.quota()));bar.setMaxWidth(Double.MAX_VALUE);
             bar.setAccessibleText("Cuota de energía: "+report.produced()+" de "+report.quota());
             content.getChildren().addAll(label("ENERGÍA "+report.produced()+" / "+report.quota(),"progress-number"),bar,

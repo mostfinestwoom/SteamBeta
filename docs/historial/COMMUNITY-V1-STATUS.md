@@ -34,7 +34,7 @@ La aceptación visual nativa permanece separada de las pruebas automáticas. Res
 ### Regresión automatizada del cliente (2026-11-23)
 
 Suite optativa TestFX/JUnit 5 con Monocle, PostgreSQL desechable y backend real:
-[UI-REGRESSION.md](UI-REGRESSION.md). Allí se registra el resultado por escenario,
+[UI-REGRESSION.md](../../backend/UI-REGRESSION.md). Allí se registra el resultado por escenario,
 las versiones, el comando y los límites de la evidencia. No añade funcionalidades
 de 4B ni sustituye aceptación visual nativa, DPI, legibilidad o instalador.
 Respuesta retrasada y volumen continúan pendientes; SessionScope conserva sus

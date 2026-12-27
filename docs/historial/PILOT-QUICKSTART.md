@@ -14,7 +14,7 @@ reales: la moderación y los reportes son herramientas iniciales de piloto.
 En IntelliJ, abre dos terminales PowerShell en la raíz del repositorio:
 
 ```powershell
-cd 'C:\Users\Woo\Downloads\ProyectoSteam\SteamBeta'
+cd 'C:\ruta\a\SteamBeta'
 ```
 
 En esta instalación ya se confirmó V1–V4, se hizo un respaldo privado validado
